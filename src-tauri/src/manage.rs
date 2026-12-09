@@ -1,7 +1,7 @@
 //! Creates, edits and removes profiles.
 use crate::error::{Result, err};
 use crate::profile::{Color, IconStyle, Kind, Paths, Profile, Store, write_private};
-use crate::{gateway, icon, launch, mac, procs};
+use crate::{gateway, icon, launch, os, procs};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,7 +52,7 @@ pub fn slug(name: &str) -> String {
 }
 
 fn dirs(paths: &Paths, id: &str) -> (PathBuf, PathBuf) {
-    (paths.app_support.join(format!("Claude-Profile-{id}")), paths.home.join(format!(".claude-{id}")))
+    paths.profile_dirs(id)
 }
 
 fn free_id(paths: &Paths, store: &Store, name: &str) -> String {
@@ -90,14 +90,14 @@ pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
         launch::gateway_env(&p)?;
         let finish = || {
             write_icon(paths, &p, n.badge.as_deref())?;
-            mac::write_launcher(paths, &p, exe)?;
+            os::write_launcher(paths, &p, exe)?;
             if n.copy_settings { copy_settings(&paths.home.join(".claude"), &config) } else { Ok(()) }
         };
         finish().inspect_err(|_| {
             // Everything below was created a moment ago by this call.
             let _ = fs::remove_file(paths.icon(&id));
             let _ = fs::remove_file(paths.small_icon(&id));
-            let _ = mac::remove_launcher(paths, &id);
+            let _ = os::remove_launcher(paths, &id);
             let _ = fs::remove_dir_all(&config);
         })?;
         Ok(id)
@@ -125,7 +125,7 @@ pub fn rename(paths: &Paths, id: &str, name: &str, exe: &Path) -> Result<()> {
         let p = store.get_mut(id)?;
         p.name = name.into();
         // The copy itself is renamed at the next launch.
-        if p.desktop_dir.is_some() && !p.is_default() { mac::write_launcher(paths, p, exe) } else { Ok(()) }
+        if p.desktop_dir.is_some() && !p.is_default() { os::write_launcher(paths, p, exe) } else { Ok(()) }
     })
 }
 
@@ -138,10 +138,11 @@ pub fn change_icon(paths: &Paths, id: &str, color: Color, badge: Option<&[u8]>, 
         }
         p.icon_style = if badge.is_some() { IconStyle::Badge } else { IconStyle::Color };
         write_icon(paths, p, badge)?;
-        if let Some(app) = mac::current_copy(paths, id) {
-            mac::apply_icon(paths, id, &app)?;
+        #[cfg(target_os = "macos")]
+        if let Some(app) = crate::mac::current_copy(paths, id) {
+            crate::mac::apply_icon(paths, id, &app)?;
         }
-        if p.desktop_dir.is_some() { mac::write_launcher(paths, p, exe) } else { Ok(()) }
+        if p.desktop_dir.is_some() { os::write_launcher(paths, p, exe) } else { Ok(()) }
     })
 }
 
@@ -212,8 +213,10 @@ fn copy_tree(root: &Path, top: &Path, from: &Path, to: &Path, stack: &mut Vec<Pa
     Ok(())
 }
 
+/// On Windows, the gateway folder is inside the profile's LOCALAPPDATA, which goes as a whole.
 fn data_dirs(p: &Profile) -> Vec<PathBuf> {
-    let desktop = p.desktop_dir.iter().flat_map(|d| [d.clone(), gateway::dir_3p(d)]);
+    let extra = |d: &PathBuf| if cfg!(windows) { gateway::local_dir(d) } else { gateway::dir_3p(d) };
+    let desktop = p.desktop_dir.iter().flat_map(|d| [d.clone(), extra(d)]);
     desktop.chain([p.config_dir.clone()]).collect()
 }
 
@@ -237,7 +240,7 @@ pub fn plan_removal(paths: &Paths, store: &Store, id: &str, keep_data: bool) -> 
     }
     let mut delete = vec![paths.apps(id)];
     if p.desktop_dir.is_some() {
-        delete.push(mac::launcher_path(paths, &p.name));
+        delete.push(os::launcher_path(paths, &p.name));
     }
     delete.retain(|d| d.exists());
     let (trash, keep) = if keep_data { (vec![], data) } else { (data, vec![]) };
@@ -256,7 +259,7 @@ pub fn remove(paths: &Paths, id: &str, keep_data: bool) -> Result<()> {
         for dir in &plan.trash {
             move_to_trash(dir)?;
         }
-        mac::remove_launcher(paths, id)?;
+        os::remove_launcher(paths, id)?;
         if paths.apps(id).exists() {
             fs::remove_dir_all(paths.apps(id))?;
         }
@@ -264,11 +267,25 @@ pub fn remove(paths: &Paths, id: &str, keep_data: bool) -> Result<()> {
         let _ = fs::remove_file(paths.small_icon(id));
         let _ = fs::remove_file(paths.usage(id));
         let _ = fs::remove_file(paths.run().join(format!("{id}.command")));
+        #[cfg(windows)]
+        {
+            let _ = fs::remove_file(os::ico_path(paths, id));
+            // The profile folder that held desktop/ and local/, once both are gone.
+            if let Some(root) = p.desktop_dir.as_ref().and_then(|d| d.parent()) {
+                let _ = fs::remove_dir(root);
+            }
+        }
         store.profiles.retain(|x| x.id != id);
         Ok(())
     })
 }
 
+#[cfg(windows)]
+fn move_to_trash(dir: &Path) -> Result<()> {
+    trash::delete(dir).or_else(|_| err("trash_failed", dir.display()))
+}
+
+#[cfg(target_os = "macos")]
 fn move_to_trash(dir: &Path) -> Result<()> {
     use trash::macos::{DeleteMethod, TrashContextExtMacos};
     let mut t = trash::TrashContext::default();
@@ -281,13 +298,18 @@ fn move_to_trash(dir: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::profile::testing::*;
+    #[cfg(unix)]
     use serde_json::{Value, json};
 
+    #[cfg(not(windows))]
     const EXE: &str = "/x/claude-profile";
+    #[cfg(windows)]
+    const EXE: &str = r"C:\x\claude-profile.exe";
 
     fn new(id: Option<&str>, name: &str) -> NewProfile {
         NewProfile { id: id.map(Into::into), name: name.into(), kind: Kind::Account, env_file: None, color: Color::Violet, badge: None, copy_settings: false }
     }
+    #[cfg(unix)]
     fn put(file: PathBuf, text: &str) {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, text).unwrap();
@@ -320,7 +342,7 @@ mod tests {
         n.env_file = Some(d.path().join("none.env"));
         n.copy_settings = true;
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "env_missing");
-        fs::create_dir_all(mac::launcher_path(&p, "Taken")).unwrap();
+        fs::create_dir_all(os::launcher_path(&p, "Taken")).unwrap();
         let mut n = new(None, "Taken");
         n.copy_settings = true;
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "launcher_exists");
@@ -328,7 +350,9 @@ mod tests {
         assert!(!p.home.join(".claude-gw").exists() && !p.home.join(".claude-taken").exists());
     }
 
+    /// Windows needs a privilege for links.
     #[test]
+    #[cfg(unix)]
     fn settings_are_copied_without_secrets() {
         let d = tempfile::tempdir().unwrap();
         let (from, to) = (d.path().join(".claude"), d.path().join("to"));
@@ -388,7 +412,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let id = create(&p, new(None, "Client"), Path::new(EXE)).unwrap();
+        #[cfg(not(windows))]
         let data = [p.app_support.join("Claude-Profile-client"), p.app_support.join("Claude-Profile-client-3p"), p.home.join(".claude-client")];
+        #[cfg(windows)]
+        let data = [p.home.join(r".claude-profile\client\desktop"), p.home.join(r".claude-profile\client\local"), p.home.join(".claude-client")];
         data.iter().for_each(|x| fs::create_dir_all(x).unwrap());
         fs::create_dir_all(p.apps(&id)).unwrap();
         let s = Store::load(&p).unwrap();
@@ -396,14 +423,14 @@ mod tests {
         assert_eq!((r.trash.as_slice(), r.keep.len()), (&data[..], 0));
         let r = plan_removal(&p, &s, &id, true).unwrap();
         assert_eq!((r.keep.as_slice(), r.trash.len()), (&data[..], 0));
-        assert!(mac::launcher_path(&p, "Client").exists());
+        assert!(os::launcher_path(&p, "Client").exists());
 
         rename(&p, &id, "Client B", Path::new(EXE)).unwrap();
-        assert!(mac::launcher_path(&p, "Client B").exists() && !mac::launcher_path(&p, "Client").exists());
+        assert!(os::launcher_path(&p, "Client B").exists() && !os::launcher_path(&p, "Client").exists());
 
         remove(&p, &id, true).unwrap();
         assert!(data.iter().all(|x| x.exists()));
-        assert!(!mac::launcher_path(&p, "Client B").exists() && !p.apps(&id).exists());
+        assert!(!os::launcher_path(&p, "Client B").exists() && !p.apps(&id).exists());
         assert_eq!(Store::load(&p).unwrap().profiles.len(), 1);
     }
 }

@@ -217,7 +217,6 @@ fn parse_line(line: &str) -> Option<Reading> {
 }
 
 pub fn append(paths: &Paths, id: &str, readings: &[Reading]) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     let Some(now) = readings.iter().map(|r| r.at).max() else { return Ok(()) };
     let file = paths.usage(id);
     crate::launch::create_private_dir(file.parent().expect("has a parent"))?;
@@ -233,7 +232,7 @@ pub fn append(paths: &Paths, id: &str, readings: &[Reading]) -> Result<()> {
         lines += &serde_json::to_string(r).map_err(|e| Error::new("io", e))?;
         lines.push('\n');
     }
-    Ok(fs::OpenOptions::new().append(true).create(true).mode(0o600).open(&file)?.write_all(lines.as_bytes())?)
+    Ok(crate::profile::private_options().append(true).create(true).open(&file)?.write_all(lines.as_bytes())?)
 }
 
 /// The most recent reading of each period.
@@ -352,7 +351,6 @@ mod tests {
 
     #[test]
     fn history_appends_and_prunes() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let p = crate::profile::testing::paths(d.path());
         assert!(last(&p, "pro").is_empty());
@@ -366,7 +364,8 @@ mod tests {
         assert_eq!(last(&p, "pro"), [now, first[1].clone()]);
         let text = std::fs::read_to_string(p.usage("pro")).unwrap();
         assert_eq!(text.lines().count(), 3, "{text}");
-        assert_eq!(std::fs::metadata(p.usage("pro")).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(p.usage("pro")).unwrap().permissions()) & 0o777, 0o600);
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Builds profile icons from the Claude icon installed on this machine.
+#[cfg_attr(windows, allow(unused_imports))]
 use crate::error::{Error, Result, err};
 use crate::profile::{Color, Paths};
 use image::{Rgba, RgbaImage, imageops};
 use std::path::Path;
-use std::process::Command;
 
 const SIZE: u32 = 1024;
 const BADGE: u32 = 360;
@@ -61,11 +61,13 @@ fn disc(badge: &RgbaImage) -> RgbaImage {
     d
 }
 
+#[cfg(target_os = "macos")]
 fn sips(format: &str, resize: &[&str], from: &Path, to: &Path) -> Result<()> {
-    let ok = Command::new("/usr/bin/sips").args(["-s", "format", format]).args(resize).arg(from).arg("--out").arg(to).output()?.status.success();
+    let ok = std::process::Command::new("/usr/bin/sips").args(["-s", "format", format]).args(resize).arg(from).arg("--out").arg(to).output()?.status.success();
     if ok && to.exists() { Ok(()) } else { err("icon_failed", from.display()) }
 }
 
+#[cfg(target_os = "macos")]
 pub fn read_icns(icns: &Path) -> Result<RgbaImage> {
     let png = std::env::temp_dir().join(format!("claude-profile-{}.png", uuid::Uuid::new_v4()));
     let img = sips("png", &[], icns, &png).and_then(|_| load(&png));
@@ -73,8 +75,15 @@ pub fn read_icns(icns: &Path) -> Result<RgbaImage> {
     img
 }
 
+#[cfg(target_os = "macos")]
 pub fn claude_icon(paths: &Paths) -> Result<RgbaImage> {
     read_icns(&paths.claude_app.join("Contents/Resources/electron.icns"))
+}
+
+/// The square logo shipped in the Claude package.
+#[cfg(windows)]
+pub fn claude_icon(paths: &Paths) -> Result<RgbaImage> {
+    load(&crate::win::claude_icon_file(&paths.claude_app))
 }
 
 pub fn load(file: &Path) -> Result<RgbaImage> {
@@ -95,9 +104,30 @@ pub fn small(img: &RgbaImage) -> RgbaImage {
     imageops::resize(img, 160, 160, imageops::FilterType::Lanczos3)
 }
 
+#[cfg(target_os = "macos")]
 pub fn to_icns(png: &Path, out: &Path) -> Result<()> {
     // sips cannot write a 1024-pixel icns from a 72 dpi image.
     sips("icns", &["-Z", "512"], png, out)
+}
+
+/// A Windows icon with the sizes the taskbar and Start menu use.
+pub fn to_ico(png: &Path, out: &Path) -> Result<()> {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
+    let img = load(png)?;
+    let fail = |e: image::ImageError| Error::new("icon_failed", e);
+    let frames = [256, 64, 48, 32, 24, 16]
+        .into_iter()
+        .map(|s| {
+            let small = imageops::resize(&img, s, s, imageops::FilterType::Lanczos3);
+            IcoFrame::as_png(small.as_raw(), s, s, image::ExtendedColorType::Rgba8).map_err(fail)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut bytes = vec![];
+    IcoEncoder::new(&mut bytes).encode_images(&frames).map_err(fail)?;
+    Ok(std::fs::write(out, bytes)?)
 }
 
 #[cfg(test)]
@@ -144,6 +174,18 @@ mod tests {
     }
 
     #[test]
+    fn icon_becomes_ico() {
+        let d = tempfile::tempdir().unwrap();
+        let png = d.path().join("i.png");
+        std::fs::write(&png, encode(&base()).unwrap()).unwrap();
+        let ico = d.path().join("x/i.ico");
+        to_ico(&png, &ico).unwrap();
+        let back = image::load_from_memory_with_format(&std::fs::read(&ico).unwrap(), image::ImageFormat::Ico).unwrap();
+        assert_eq!(back.width(), 256);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
     fn full_size_icon_becomes_icns() {
         let d = tempfile::tempdir().unwrap();
         let png = d.path().join("i.png");

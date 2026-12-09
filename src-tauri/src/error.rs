@@ -37,6 +37,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("trash_failed", "Moving to the trash failed. The profile was kept: {detail}"),
     ("login_first", "First sign-in: the link can open in any running Claude. Quit these first, then try again: {detail}"),
     ("update_failed", "New versions cannot be checked right now: {detail}"),
+    ("sandboxed", "Started from inside another app (such as the terminal of Claude Desktop), claude-profile would see another, hidden profile list. Run it from the Start menu or a regular terminal{detail}"),
 ];
 
 pub fn err<T>(code: &'static str, detail: impl std::fmt::Display) -> Result<T> {

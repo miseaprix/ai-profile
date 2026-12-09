@@ -191,6 +191,16 @@ function removeDialog(p) {
   };
   f.keep.onchange = plan;
   plan();
+  // Closed windows can leave the profile running, out of sight: quit it from here.
+  const note = $(".running-note", dialog);
+  note.hidden = !p.running;
+  $("span", note).textContent = t("running_note", { name: p.name });
+  const quit = $(".quit", note);
+  quit.onclick = () => run(quit, async () => {
+    await invoke("quit_profile", { id: p.id });
+    note.hidden = true;
+    $(".error", dialog).textContent = "";
+  });
 }
 
 // ---- Cards ----
@@ -207,6 +217,7 @@ function openMenu(p, button) {
       notice(t("key_updated", { name: p.name }));
     }],
     own && p.desktop_dir && p.kind === "account" && ["reconnect", () => loginDialog(p)],
+    own && p.running && ["quit_profile", () => invoke("quit_profile", { id: p.id })],
     ["reveal", () => invoke("reveal", { id: p.id })],
     own && ["remove", () => removeDialog(p)],
   ].filter(Boolean);

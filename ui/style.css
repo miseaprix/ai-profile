@@ -165,3 +165,6 @@ dt { font-weight: 500; }
 dt:not(:first-child) { margin-block-start: 10px; }
 dd { font: 11.5px/1.5 "JetBrains Mono", monospace; color: var(--quiet); overflow-wrap: anywhere; user-select: text; }
 ul { padding-inline-start: 18px; }
+
+.running-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.running-note[hidden] { display: none; }

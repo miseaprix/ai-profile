@@ -149,5 +149,14 @@
   "about": "Plusieurs Claude côte à côte sur le même Mac.",
   "about_legal": "Licence MIT. Projet personnel, non affilié à Anthropic.",
   "source_code": "Code source",
-  "docs": "Documentation"
+  "docs": "Documentation",
+  "import_title_win": "Profils trouvés sur cet ordinateur",
+  "no_claude_win": "Claude Desktop n\u0027est pas installé. Les profils ne marchent que dans le terminal.",
+  "menubar_win": "Pourcentage sur l\u0027icône près de l\u0027horloge",
+  "menubar_help_win": "Ce qu\u0027il reste, affiché en pointant l\u0027icône près de l\u0027horloge.",
+  "about_win": "Plusieurs Claude côte à côte sur le même PC.",
+  "env_help_win": "Doit contenir ANTHROPIC_BASE_URL et ANTHROPIC_AUTH_TOKEN. Sous Windows, Cowork ne marche pas dans un profil clé, et Claude retélécharge ses propres fichiers pour ce profil.",
+  "quit_profile": "Quitter ce profil",
+  "running_note": "{name} tourne encore, parfois sans fenêtre. Quitte-le avant de le supprimer.",
+  "error.sandboxed": "Lancé depuis une autre app (comme le terminal de Claude Desktop), claude-profile verrait une autre liste de profils, cachée. Lance-le depuis le menu Démarrer ou un terminal Windows ordinaire{detail}"
 }

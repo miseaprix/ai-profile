@@ -2,25 +2,31 @@
 
 [English](README.md)
 
-Plusieurs Claude côte à côte sur le même Mac : compte perso, passerelle API, clients. Chaque profil a son icône, ses conversations et son historique Claude Code.
+Plusieurs Claude côte à côte sur le même ordinateur : compte perso, passerelle API, clients. Chaque profil a son icône, ses conversations et son historique Claude Code.
 
-Projet personnel, non affilié à Anthropic. macOS 14 ou plus. Windows et Linux sont prévus.
+Projet personnel, non affilié à Anthropic. macOS 14 ou plus, ou Windows 11 avec Claude Desktop du Microsoft Store ou de claude.ai. Linux est prévu.
+
+![claude-profile sous Windows : ton Claude habituel, un profil passerelle avec son budget du mois, un profil d'essai arrêté](docs/images/windows-profiles.png)
 
 ## Installer
 
-Prérequis : Claude Desktop dans `/Applications`, Rust ≥ 1.94, Node et pnpm.
+Télécharge le fichier de ton système sur la page [Releases](https://github.com/miseaprix/claude-profile/releases/latest). Aucun outil de compilation n'est nécessaire. Claude Desktop doit déjà être installé.
 
-```bash
-pnpm install
-pnpm tauri build --bundles app
-cp -R src-tauri/target/release/bundle/macos/claude-profile.app ~/Applications/
-```
+**Windows** : `claude-profile_<version>_x64-setup.exe`. Il s'installe pour toi seul, sans droits administrateur. L'installeur n'est pas signé : SmartScreen affiche « Windows a protégé votre ordinateur », clique « Informations complémentaires » puis « Exécuter quand même ». Lance-le depuis l'Explorateur de fichiers, pas depuis le terminal de Claude Desktop.
+
+**macOS** : `claude-profile_<version>_aarch64.dmg`. Ouvre-le et glisse `claude-profile` dans `Applications`. L'app n'est pas signée par Apple : la première fois, macOS refuse de l'ouvrir. Va dans Réglages Système → Confidentialité et sécurité et clique « Ouvrir quand même ».
+
+Pour la compiler toi-même, voir [Développer](#développer).
 
 ## Utiliser
 
-L'icône de la barre des menus liste les profils. Chaque profil est aussi dans Spotlight, sous « Claude <Nom> ».
+L'icône de la barre des menus (macOS) ou près de l'horloge (Windows) liste les profils. Chaque profil est aussi dans Spotlight ou dans le menu Démarrer, sous « Claude <Nom> ».
 
-En ligne de commande, avec `~/Applications/claude-profile.app/Contents/MacOS/claude-profile` :
+Un profil ouvre son propre Claude, à côté de ton Claude habituel, avec sa propre icône dans le Dock ou la barre des tâches.
+
+![Un profil passerelle dans Claude Desktop sous Windows](docs/images/windows-gateway.png)
+
+En ligne de commande, avec `~/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) ou `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows) :
 
 ```text
 claude-profile list
@@ -56,9 +62,19 @@ L'app contacte seulement tes passerelles et, une fois par jour, GitHub pour cher
 
 ## Développer
 
+Prérequis : Rust ≥ 1.94, Node et pnpm, plus les Visual Studio Build Tools sous Windows.
+
 ```bash
+pnpm install
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri dev
+```
+
+Fabriquer l'installeur :
+
+```bash
+pnpm tauri build --bundles dmg   # macOS : src-tauri/target/release/bundle/dmg/
+pnpm tauri build                 # Windows : src-tauri/target/release/bundle/nsis/
 ```
 
 ## Licence

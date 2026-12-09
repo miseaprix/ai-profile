@@ -18,6 +18,7 @@ pub struct Paths {
 }
 
 impl Paths {
+    #[cfg(target_os = "macos")]
     pub fn system() -> Self {
         let home = dirs::home_dir().expect("no home directory");
         Paths {
@@ -25,6 +26,31 @@ impl Paths {
             applications: home.join("Applications"),
             claude_app: "/Applications/Claude.app".into(),
             home,
+        }
+    }
+
+    /// `app_support` is %APPDATA%: only the app's own files go there, never a profile's,
+    /// because Windows redirects what packaged Claude writes under AppData.
+    /// `claude_app` is the package folder found at start; launching looks it up again.
+    #[cfg(windows)]
+    pub fn system() -> Self {
+        let home = dirs::home_dir().expect("no home directory");
+        let app_support = dirs::config_dir().expect("no config directory");
+        Paths {
+            applications: app_support.join(r"Microsoft\Windows\Start Menu\Programs\claude-profile"),
+            claude_app: crate::win::claude_dir().unwrap_or_else(|| PathBuf::from(r"C:\Program Files\WindowsApps").join(crate::win::FAMILY)),
+            app_support,
+            home,
+        }
+    }
+
+    /// Folder of a new profile's data. On Windows, outside AppData (see `system`).
+    pub fn profile_dirs(&self, id: &str) -> (PathBuf, PathBuf) {
+        let config = self.home.join(format!(".claude-{id}"));
+        if cfg!(windows) {
+            (self.home.join(".claude-profile").join(id).join("desktop"), config)
+        } else {
+            (self.app_support.join(format!("Claude-Profile-{id}")), config)
         }
     }
     pub fn root(&self) -> PathBuf {
@@ -255,12 +281,21 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('-') && id.bytes().all(ok)
 }
 
+/// Opens a new file that only its owner can read. On Windows, the folders used are in the
+/// user's profile, whose permissions already keep other users out.
+pub fn private_options() -> fs::OpenOptions {
+    #[allow(unused_mut)]
+    let mut o = fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o
+}
+
 /// Writes a 600 file through a temporary one, so that a crash never leaves half a file.
 pub fn write_private(file: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let tmp = file.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let written = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| {
+    let written = private_options().write(true).create_new(true).open(&tmp).and_then(|mut f| {
         f.write_all(bytes)?;
         f.sync_all()?;
         fs::rename(&tmp, file)
@@ -288,6 +323,7 @@ pub mod testing {
     }
 
     pub fn profile(paths: &Paths, id: &str, name: &str) -> Profile {
+        let (desktop, config) = paths.profile_dirs(id);
         Profile {
             id: id.into(),
             name: name.into(),
@@ -295,8 +331,8 @@ pub mod testing {
             env_file: None,
             color: Color::Violet,
             icon_style: IconStyle::Color,
-            desktop_dir: Some(paths.app_support.join(format!("Claude-Profile-{id}"))),
-            config_dir: paths.home.join(format!(".claude-{id}")),
+            desktop_dir: Some(desktop),
+            config_dir: config,
             imported: false,
             login_done: false,
             last_dir: None,
@@ -310,7 +346,6 @@ pub mod testing {
 mod tests {
     use super::testing::*;
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn load_without_file_gives_default() {
@@ -374,7 +409,8 @@ mod tests {
         s.insert(profile(&p, "client-1", "Client Été")).unwrap();
         s.save(&p).unwrap();
         assert_eq!(Store::load(&p).unwrap(), s);
-        assert_eq!(fs::metadata(p.store()).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(p.store()).unwrap().permissions()) & 0o777, 0o600);
         assert_eq!(s.get("client-1").unwrap().name, "Client Été");
         assert_eq!(s.get("x").unwrap_err().code, "not_found");
     }

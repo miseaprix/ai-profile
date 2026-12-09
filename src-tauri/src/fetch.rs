@@ -19,13 +19,35 @@ fn unavailable(reason: &str) -> Fetched {
 // ---- claude.ai accounts ----
 
 /// An app opened from the Finder has a short PATH: also look where Claude Code installs itself.
+#[cfg(not(windows))]
 fn search_dirs(home: &Path, path: &OsStr) -> Vec<PathBuf> {
     let usual = [home.join(".local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), home.join(".claude/local")];
     std::env::split_paths(path).chain(usual).collect()
 }
 
+#[cfg(windows)]
+fn search_dirs(home: &Path, path: &OsStr) -> Vec<PathBuf> {
+    // npm puts a claude.cmd on PATH; the program it runs is this one.
+    let npm = home.join(r"AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\bin");
+    let usual = [home.join(r".local\bin"), npm, home.join(r".claude\local")];
+    std::env::split_paths(path).chain(usual).collect()
+}
+
+const CLAUDE_FILE: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
+
 pub fn find_claude(home: &Path, path: &OsStr) -> Option<PathBuf> {
-    search_dirs(home, path).into_iter().map(|d| d.join("claude")).find(|f| f.is_file())
+    search_dirs(home, path).into_iter().map(|d| d.join(CLAUDE_FILE)).find(|f| f.is_file())
+}
+
+/// Windows: a console program started from the tray app would flash a window.
+#[cfg(windows)]
+pub fn hidden(c: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt;
+    c.creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+}
+#[cfg(not(windows))]
+pub fn hidden(c: &mut Command) -> &mut Command {
+    c
 }
 
 /// Starts no session, loads no hook or MCP server, and sends nothing to the model.
@@ -41,6 +63,7 @@ pub fn claude_command(exe: &Path, p: &Profile, paths: &Paths) -> Command {
     c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
     c.args(["--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""]);
     c.current_dir(paths.run());
+    hidden(&mut c);
     c
 }
 
@@ -87,11 +110,16 @@ pub fn read_claude_usage(p: &Profile, paths: &Paths, now: i64) -> Fetched {
     }
 }
 
-// ---- HTTP, with the certificates macOS trusts ----
+// ---- HTTP, with the certificates the system trusts ----
 
 /// The address and the key come through stdin: arguments are visible to every process.
 fn curl_command() -> Command {
+    #[cfg(not(windows))]
     let mut c = Command::new("/usr/bin/curl");
+    // The one shipped with Windows, not one found first on PATH.
+    #[cfg(windows)]
+    let mut c = Command::new(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(r"System32\curl.exe"));
+    hidden(&mut c);
     c.args(["-q", "-sS", "--max-time", "15", "--proto", "=https,http", "-w", "\n%{http_code}", "-K", "-"]);
     c
 }
@@ -171,23 +199,27 @@ pub fn newer(current: &str, tag: &str) -> bool {
 mod tests {
     use super::*;
     use crate::profile::testing::*;
+    #[cfg(unix)]
     use crate::usage::Window;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     const NOW: i64 = 1_796_757_641;
 
+    /// A shell script standing for Claude Code. On Windows, only an empty file to be found.
     fn fake(dir: &Path, body: &str) -> PathBuf {
-        let f = dir.join("claude");
+        let f = dir.join(CLAUDE_FILE);
         fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&f, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&f, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).unwrap();
         f
     }
+    #[cfg(unix)]
     fn usage_of(script: &str, limit: Duration) -> Fetched {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         claude_usage(&fake(d.path(), script), &profile(&p, "pro", "Pro"), &p, NOW, limit)
     }
+    #[cfg(unix)]
     const LIMIT: Duration = Duration::from_secs(20);
 
     #[test]
@@ -214,6 +246,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn claude_usage_from_fake_claude() {
         let script = format!("read a; read b; case \"$b\" in *get_usage*) ;; *) exit 1;; esac\necho '{{\"type\":\"system\"}}'\ncat <<'E'\n{}E\ncat >/dev/null", include_str!("testdata/get_usage.json"));
         let Fetched::Ok(r) = usage_of(&script, LIMIT) else { panic!() };
@@ -221,12 +254,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn claude_usage_fake_not_signed_in() {
         let answer = r#"{"type":"control_response","response":{"subtype":"success","request_id":"u","response":{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}}}"#;
         assert_eq!(usage_of(&format!("echo '{answer}'; cat >/dev/null"), LIMIT), Fetched::LoginNeeded);
     }
 
     #[test]
+    #[cfg(unix)]
     fn claude_usage_failures() {
         let old = r#"{"type":"control_response","response":{"subtype":"error","request_id":"u","error":"Unsupported"}}"#;
         assert_eq!(usage_of(&format!("echo '{old}'; cat >/dev/null"), LIMIT), Fetched::Unavailable("claude_too_old".into()));
@@ -234,6 +269,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn claude_usage_fake_hangs() {
         let start = Instant::now();
         assert_eq!(usage_of("exec sleep 60", Duration::from_secs(1)), Fetched::Unavailable("timeout".into()));

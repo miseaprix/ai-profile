@@ -2,25 +2,31 @@
 
 [Français](README.fr.md)
 
-Run several Claudes side by side on the same Mac: personal account, API gateway, clients. Each profile has its own icon, conversations and Claude Code history.
+Run several Claudes side by side on the same computer: personal account, API gateway, clients. Each profile has its own icon, conversations and Claude Code history.
 
-Personal project, not affiliated with Anthropic. Requires macOS 14 or later. Windows and Linux are planned.
+Personal project, not affiliated with Anthropic. Requires macOS 14 or later, or Windows 11 with Claude Desktop from the Microsoft Store or claude.ai. Linux is planned.
+
+![claude-profile on Windows: your usual Claude, a gateway profile with its monthly budget, a stopped test profile](docs/images/windows-profiles.png)
 
 ## Install
 
-You need Claude Desktop in `/Applications`, Rust ≥ 1.94, Node and pnpm.
+Download the file for your system from the [Releases](https://github.com/miseaprix/claude-profile/releases/latest) page. No build tools are needed. Claude Desktop must already be installed.
 
-```bash
-pnpm install
-pnpm tauri build --bundles app
-cp -R src-tauri/target/release/bundle/macos/claude-profile.app ~/Applications/
-```
+**Windows**: `claude-profile_<version>_x64-setup.exe`. It installs for you only, without admin rights. The installer is not signed: SmartScreen shows "Windows protected your PC", click "More info" then "Run anyway". Run it from File Explorer, not from Claude Desktop's terminal.
+
+**macOS**: `claude-profile_<version>_aarch64.dmg`. Open it and drag `claude-profile` into `Applications`. The app is not signed by Apple: the first time, macOS refuses to open it. Go to System Settings → Privacy & Security and click "Open Anyway".
+
+To build it yourself, see [Develop](#develop).
 
 ## Use
 
-The menu bar icon lists your profiles. Each profile is also in Spotlight, as "Claude <Name>".
+The icon in the menu bar (macOS) or near the clock (Windows) lists your profiles. Each profile is also in Spotlight or in the Start menu, as "Claude <Name>".
 
-From the command line, with `~/Applications/claude-profile.app/Contents/MacOS/claude-profile`:
+A profile opens its own Claude, next to your usual one, with its own icon in the Dock or the taskbar.
+
+![A gateway profile in Claude Desktop on Windows](docs/images/windows-gateway.png)
+
+From the command line, with `~/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) or `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows):
 
 ```text
 claude-profile list
@@ -56,9 +62,19 @@ The app only contacts your gateways and, once a day, GitHub to look for a new ve
 
 ## Develop
 
+You need Rust ≥ 1.94, Node and pnpm, plus the Visual Studio Build Tools on Windows.
+
 ```bash
+pnpm install
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri dev
+```
+
+Build the installer:
+
+```bash
+pnpm tauri build --bundles dmg   # macOS: src-tauri/target/release/bundle/dmg/
+pnpm tauri build                 # Windows: src-tauri/target/release/bundle/nsis/
 ```
 
 The design documents in `docs/` are in French.
