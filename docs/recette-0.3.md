@@ -14,4 +14,4 @@ App installée depuis le `.dmg` de la release GitHub.
 
 ## Pas vérifié
 
-- Windows : seulement les tests automatiques sur GitHub.
+- Windows : testé et validé par l'utilisateur sur son PC (mise à jour, formulaire passerelle, changement d'adresse et de clé, suppression).
