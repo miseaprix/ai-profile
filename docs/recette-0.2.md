@@ -73,6 +73,4 @@ App installée depuis le `.dmg` du brouillon de release, construit par GitHub Ac
 - Pourcentage dans la barre des menus (profils renommés ici de façon générique) : « Claude, 5 h » affiche 94 %, comme la carte ; « Entreprise, Mois » affiche 95 % (284,92 $ restants sur 300 $, budget lu dans le fichier `.env`) ; « Aucun » efface le texte. Le choix est gardé dans les réglages.
 - Installation depuis la release téléchargée dans le navigateur : refus de macOS, « Ouvrir quand même » dans Confidentialité et sécurité, puis l'app s'ouvre. Après le passage de `~/Applications` à `/Applications`, les raccourcis des profils se mettent à jour seuls ; l'ouverture au démarrage suit après l'avoir désactivée puis réactivée.
 
-## Pas vérifié
-
-- Bouton Terminal.
+- Bouton Terminal : ouvre Terminal (le terminal par défaut) sur `claude-profile cli <id>`. Profil passerelle : Claude Code démarre avec son `CLAUDE_CONFIG_DIR`, l'adresse et la clé de la passerelle dans l'environnement, aucune clé dans la ligne de commande. Profil habituel : Claude Code démarre sans `CLAUDE_CONFIG_DIR` ni passerelle.
