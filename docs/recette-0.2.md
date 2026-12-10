@@ -53,3 +53,23 @@ Windows 11, Claude Desktop 18.35363.2.0 (paquet MSIX), Claude Code installé par
 - Icônes et nom « Claude » dans la zone de notification : ceux de Claude, identiques pour tous les profils.
 - Le pourcentage d'usage s'affiche dans l'info-bulle de l'icône, pas à côté de l'icône.
 - Claude Code installé ailleurs que sur le PATH, dans `~\.local\bin` ou dans le dossier npm n'est pas trouvé.
+
+# Recette 0.2.0 (macOS, 10 décembre 2026)
+
+App installée depuis le `.dmg` du brouillon de release, construit par GitHub Actions.
+
+## Vérifié
+
+- `.dmg` : app 0.2.0, signature ad hoc valide (`codesign --verify --deep --strict`). Avant la correction, la signature était incomplète et une app téléchargée aurait été vue comme endommagée.
+- Avec l'attribut de quarantaine, Gatekeeper refuse l'app (`spctl` : rejected) : c'est le refus prévu, levé par « Ouvrir quand même ».
+- 78 tests passent, clippy sans avertissement.
+- Profils de la 0.1.1 repris sans changement ; jauges du compte et de la passerelle affichées.
+- « Lancer » sur le profil passerelle : la copie s'ouvre avec son `--user-data-dir` et son `CLAUDE_CONFIG_DIR`, le Claude perso reste ouvert.
+- Réglages : quatre onglets, « Actualiser » relance un relevé, « Vérifier maintenant » répond « Aucune nouvelle version ».
+- Pendant un relevé, la clé n'est ni dans les lignes de commande ni dans l'environnement de `curl`. Historique en 600, aucune session Claude Code créée.
+
+## Pas vérifié
+
+- Premier lancement après un vrai téléchargement par le navigateur (« Ouvrir quand même »).
+- Notifications : claude-profile n'apparaît pas dans Réglages Système → Notifications.
+- Pourcentage dans la barre des menus, bouton Terminal.
