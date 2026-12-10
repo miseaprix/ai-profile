@@ -68,8 +68,9 @@ App installée depuis le `.dmg` du brouillon de release, construit par GitHub Ac
 - Réglages : quatre onglets, « Actualiser » relance un relevé, « Vérifier maintenant » répond « Aucune nouvelle version ».
 - Pendant un relevé, la clé n'est ni dans les lignes de commande ni dans l'environnement de `curl`. Historique en 600, aucune session Claude Code créée.
 
+- Notifications : l'ancien système (plugin) laissait macOS ranger les notifications sans les afficher, et claude-profile n'apparaissait pas dans Réglages Système → Notifications. Remplacé sur macOS par le système actuel : question de macOS au premier lancement, ligne « Notifications » dans Réglages → Général (Autoriser, Ouvrir les Réglages Système, Essayer). Vérifié : passage de « Refusées » à « Autorisées », bannière d'essai vue.
+
 ## Pas vérifié
 
 - Premier lancement après un vrai téléchargement par le navigateur (« Ouvrir quand même »).
-- Notifications : claude-profile n'apparaît pas dans Réglages Système → Notifications.
 - Pourcentage dans la barre des menus, bouton Terminal.
