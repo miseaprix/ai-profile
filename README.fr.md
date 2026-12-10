@@ -6,6 +6,8 @@ Plusieurs Claude côte à côte sur le même ordinateur : compte perso, passerel
 
 Projet personnel, non affilié à Anthropic. macOS 14 ou plus, ou Windows 11 avec Claude Desktop du Microsoft Store ou de claude.ai. Linux est prévu.
 
+![claude-profile sous macOS : ton Claude habituel avec ses limites de 5 heures et de 7 jours, un profil passerelle avec son budget du mois](docs/images/macos-profiles.png)
+
 ![claude-profile sous Windows : ton Claude habituel, un profil passerelle avec son budget du mois, un profil d'essai arrêté](docs/images/windows-profiles.png)
 
 ## Installer
@@ -14,7 +16,7 @@ Télécharge le fichier de ton système sur la page [Releases](https://github.co
 
 **Windows** : `claude-profile_<version>_x64-setup.exe`. Il s'installe pour toi seul, sans droits administrateur. L'installeur n'est pas signé : SmartScreen affiche « Windows a protégé votre ordinateur », clique « Informations complémentaires » puis « Exécuter quand même ». Lance-le depuis l'Explorateur de fichiers, pas depuis le terminal de Claude Desktop.
 
-**macOS** : `claude-profile_<version>_aarch64.dmg`. Ouvre-le et glisse `claude-profile` dans `Applications`. L'app n'est pas signée par Apple : la première fois, macOS refuse de l'ouvrir. Va dans Réglages Système → Confidentialité et sécurité et clique « Ouvrir quand même ».
+**macOS** : `claude-profile_<version>_aarch64.dmg`. Ouvre-le et glisse `claude-profile` dans `Applications`. L'app n'est pas signée par Apple : la première fois, macOS refuse de l'ouvrir. Va dans Réglages Système → Confidentialité et sécurité et clique « Ouvrir quand même ». Au premier lancement, macOS demande aussi si claude-profile peut envoyer des notifications : accepte pour être prévenu d'une nouvelle version ou d'un Claude rouvert sur le mauvais profil. Réglages → Général montre l'état et aide à changer d'avis.
 
 Pour la compiler toi-même, voir [Développer](#développer).
 
@@ -41,6 +43,8 @@ Un fichier `.env` de passerelle contient `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_T
 ## Consommation
 
 Les cartes, le panneau et, au choix, la barre des menus montrent ce qu'il reste :
+
+![Le panneau de la barre des menus sous macOS](docs/images/macos-panel.png)
 
 - **Comptes claude.ai** : les limites de 5 heures et de 7 jours, demandées à Claude Code (`get_usage`). Aucun token consommé, aucune session créée. Claude Code doit être connecté une fois par profil : la carte le propose.
 - **Passerelles** : la dépense du mois, si la passerelle répond à `/user/daily/activity` (LiteLLM). Le budget vient des réglages, ou d'une variable `<QUELQUE_CHOSE>_BUDGET` du fichier `.env`.

@@ -6,6 +6,8 @@ Run several Claudes side by side on the same computer: personal account, API gat
 
 Personal project, not affiliated with Anthropic. Requires macOS 14 or later, or Windows 11 with Claude Desktop from the Microsoft Store or claude.ai. Linux is planned.
 
+![claude-profile on macOS: your usual Claude with its 5-hour and 7-day limits, a gateway profile with its monthly budget](docs/images/macos-profiles.png)
+
 ![claude-profile on Windows: your usual Claude, a gateway profile with its monthly budget, a stopped test profile](docs/images/windows-profiles.png)
 
 ## Install
@@ -14,7 +16,7 @@ Download the file for your system from the [Releases](https://github.com/miseapr
 
 **Windows**: `claude-profile_<version>_x64-setup.exe`. It installs for you only, without admin rights. The installer is not signed: SmartScreen shows "Windows protected your PC", click "More info" then "Run anyway". Run it from File Explorer, not from Claude Desktop's terminal.
 
-**macOS**: `claude-profile_<version>_aarch64.dmg`. Open it and drag `claude-profile` into `Applications`. The app is not signed by Apple: the first time, macOS refuses to open it. Go to System Settings → Privacy & Security and click "Open Anyway".
+**macOS**: `claude-profile_<version>_aarch64.dmg`. Open it and drag `claude-profile` into `Applications`. The app is not signed by Apple: the first time, macOS refuses to open it. Go to System Settings → Privacy & Security and click "Open Anyway". On first launch, macOS also asks whether claude-profile may send notifications: allow it to be told about a new version or a Claude reopened on the wrong profile. Settings → General shows the current state and helps you change your mind.
 
 To build it yourself, see [Develop](#develop).
 
@@ -41,6 +43,8 @@ A gateway `.env` file contains `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and,
 ## Usage
 
 Cards, the menu bar panel and, if you choose, the menu bar itself show what is left:
+
+![The menu bar panel on macOS](docs/images/macos-panel.png)
 
 - **claude.ai accounts**: the 5-hour and 7-day limits, asked from Claude Code (`get_usage`). No tokens are used and no session is created. Claude Code must be signed in once per profile: the card offers it.
 - **Gateways**: this month's spending, for gateways that answer `/user/daily/activity` (LiteLLM). The budget comes from the settings, or from a `<SOMETHING>_BUDGET` variable in the `.env` file.
