@@ -66,6 +66,26 @@ $("#update-check").onclick = (e) =>
     $("#update-open").onclick = () => invoke("open_page", { url: found[1] });
   });
 
+// ---- Notifications (macOS): what the system allows, and the one button that helps ----
+
+async function drawNotifications() {
+  const access = await invoke("notifications");
+  $("#notify-group").hidden = access === "none";
+  if (access === "none") return;
+  $("#notify-status").textContent = t(`notifications_${access}`);
+  const button = $("#notify-action");
+  const [label, action] = {
+    ask: ["notifications_ask_button", () => invoke("ask_notifications")],
+    denied: ["notifications_settings_button", () => invoke("notification_settings")],
+    allowed: ["notifications_test_button", () => invoke("test_notification")],
+  }[access];
+  button.textContent = t(label);
+  // Redrawn after run(), which puts the old label back.
+  button.onclick = () => run(button, action).then(drawNotifications);
+}
+// Allowed in System Settings while this window was elsewhere.
+window.addEventListener("focus", () => drawNotifications());
+
 // ---- Drawing ----
 
 const fill = (id, list, value) => $(id).replaceChildren(...list.map(([v, text]) => el("option", { value: v, textContent: text, selected: v === value })));
@@ -101,6 +121,7 @@ function draw(s) {
   const shown = JSON.stringify([i18n.lang, s.settings, s.autostart, s.profiles.map((p) => [p.id, p.name, p.usage])]);
   if (shown === drawn) return;
   drawn = shown;
+  drawNotifications();
   $("#autostart").checked = s.autostart;
   $("#update-auto").checked = s.settings.update_check;
   fill("#lang", [["", t("system")], ...i18n.available], s.settings.lang ?? "");

@@ -158,5 +158,13 @@
   "env_help_win": "Must contain ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN. On Windows, Cowork does not work in a gateway profile, and Claude downloads its own files again for it.",
   "quit_profile": "Quit this profile",
   "running_note": "{name} is still running, maybe without a window. Quit it before removing it.",
-  "error.sandboxed": "Started from inside another app (such as the terminal of Claude Desktop), claude-profile would see another, hidden profile list. Run it from the Start menu or a regular terminal{detail}"
+  "error.sandboxed": "Started from inside another app (such as the terminal of Claude Desktop), claude-profile would see another, hidden profile list. Run it from the Start menu or a regular terminal{detail}",
+  "notifications": "Notifications",
+  "notifications_allowed": "Allowed. You are told about a new version or a Claude reopened on the wrong profile.",
+  "notifications_ask": "Not allowed yet: macOS will ask you.",
+  "notifications_denied": "Turned off: you will not be told about a new version or a Claude reopened on the wrong profile.",
+  "notifications_ask_button": "Allow",
+  "notifications_settings_button": "Open System Settings",
+  "notifications_test_button": "Try it",
+  "notifications_test_body": "claude-profile notifications work."
 }

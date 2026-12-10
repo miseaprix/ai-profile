@@ -10,6 +10,7 @@ pub mod launch;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod manage;
+pub mod notify;
 pub mod procs;
 pub mod profile;
 pub mod usage;

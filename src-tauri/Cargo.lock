@@ -506,12 +506,14 @@ name = "claude-profile"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "chrono",
  "dirs 6.0.0",
  "image",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-user-notifications",
  "serde",
  "serde_json",
  "sysinfo",
@@ -2508,7 +2510,10 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags",
+ "block2",
  "objc2",
+ "objc2-core-location",
  "objc2-foundation",
 ]
 

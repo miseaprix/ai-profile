@@ -4,7 +4,7 @@ use crate::import::{self, Candidate};
 use crate::manage::{self, NewProfile, Removal};
 use crate::profile::{Color, DEFAULT, Kind, Paths, Profile, Settings, Store};
 use crate::usage::{self, Fetched, Latest};
-use crate::{envfile, fetch, gateway, icon, launch, os, procs};
+use crate::{envfile, fetch, gateway, icon, launch, notify, os, procs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -15,7 +15,6 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_notification::NotificationExt;
 
 type Strings = HashMap<String, String>;
 
@@ -393,6 +392,27 @@ fn show_main(app: &AppHandle) {
     show(app, "main", "index.html", (760., 560.), true);
 }
 
+// Async: the answers come back on another thread, never on the main one.
+#[tauri::command(async)]
+fn notifications() -> &'static str {
+    notify::access()
+}
+
+#[tauri::command(async)]
+fn ask_notifications() -> &'static str {
+    notify::ask()
+}
+
+#[tauri::command]
+fn notification_settings(app: AppHandle) {
+    notify::open_settings(&app.config().identifier);
+}
+
+#[tauri::command]
+fn test_notification(app: AppHandle) {
+    notify::send(&app, &t(&app, "notifications_test_body", ""));
+}
+
 #[tauri::command(async)]
 fn show_settings(app: AppHandle) {
     hide_panel(&app);
@@ -448,6 +468,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn setup(app: &AppHandle, hidden: bool) -> tauri::Result<()> {
+    notify::setup();
     WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
         .inner_size(PANEL_WIDTH, 200.)
         .decorations(false)
@@ -605,7 +626,7 @@ fn announce_updates(app: &AppHandle) {
             && let Ok(Some((tag, _))) = check_update(app.clone())
             && told.as_ref() != Some(&tag)
         {
-            let _ = app.notification().builder().title("claude-profile").body(t(app, "update_available", tag.trim_start_matches('v'))).show();
+            notify::send(app, &t(app, "update_available", tag.trim_start_matches('v')));
             told = Some(tag);
         }
         std::thread::sleep(Duration::from_secs(24 * 60 * 60));
@@ -663,7 +684,7 @@ fn watch(app: &AppHandle) {
                 let fixed = !told.contains(&x.pid) && guard.allow(&id, Instant::now()) && launch::desktop(&paths, &id).is_ok();
                 if fixed || !told.contains(&x.pid) {
                     let key = if fixed { "stray_fixed" } else { "stray_failed" };
-                    let _ = app.notification().builder().title("claude-profile").body(t(app, key, &name)).show();
+                    notify::send(app, &t(app, key, &name));
                 }
                 if !fixed {
                     told.push(x.pid);
@@ -716,7 +737,8 @@ pub fn run(hidden: bool) {
         .invoke_handler(tauri::generate_handler![
             state, open_desktop, open_terminal, create, rename, change_icon, preview_icon, update_key, fix_env_permissions, removal_plan, quit_profile,
             remove, import_profiles, reveal, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
-            login_claude, refresh_usage, set_usage, check_update, open_page, show_settings
+            login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
+            notifications, ask_notifications, notification_settings, test_notification
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
