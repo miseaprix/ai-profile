@@ -1,8 +1,8 @@
 //! `claude-profile list | add | app | cli | remove`
 use crate::error::Result;
-use crate::manage::{self, NewProfile};
+use crate::manage::{self, GatewayInput, NewProfile};
 use crate::profile::{Color, Kind, Paths, Store};
-use crate::{launch, procs};
+use crate::{envfile, launch, procs};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -92,10 +92,15 @@ fn execute(paths: &Paths, cmd: Cmd) -> Result<()> {
         }
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
         Cmd::Add { id, name, gateway, color, badge } => {
-            let env_file = gateway.map(std::path::absolute).transpose()?;
-            let kind = if env_file.is_some() { Kind::Gateway } else { Kind::Account };
+            // The file is read once: the app keeps its own copy of the address and key.
+            let gateway = gateway.map(|f| -> Result<GatewayInput> {
+                let env = envfile::read_gateway_env(&f)?;
+                Ok(GatewayInput { base_url: env.base_url, token: env.token, model: env.model, budget_usd: envfile::budget(&f) })
+            });
+            let gateway = gateway.transpose()?;
+            let kind = if gateway.is_some() { Kind::Gateway } else { Kind::Account };
             let badge = badge.map(std::fs::read).transpose()?;
-            let new = NewProfile { id: Some(id), name, kind, env_file, color, badge, copy_settings: false };
+            let new = NewProfile { id: Some(id), name, kind, gateway, color, badge, copy_settings: false };
             println!("{}", manage::create(paths, new, &std::env::current_exe()?)?);
         }
         Cmd::Remove(id) => {

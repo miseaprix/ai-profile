@@ -144,6 +144,7 @@ dialog small { display: block; margin-block-start: 5px; color: var(--quiet); fon
 dialog input:not([type="radio"], [type="checkbox"], [type="file"]), select {
   inline-size: 100%; padding: 7px 10px; border: 1px solid #33426a; border-radius: 8px; background: var(--night); user-select: text;
 }
+.f-gw { display: grid; gap: 16px; }
 fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .pick { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 16px; }
 .pick > span { margin: 0 !important; font-weight: 400 !important; }

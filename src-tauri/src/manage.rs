@@ -1,4 +1,5 @@
 //! Creates, edits and removes profiles.
+use crate::envfile::{GatewayEnv, write_gateway_env};
 use crate::error::{Result, err};
 use crate::profile::{Color, IconStyle, Kind, Paths, Profile, Store, write_private};
 use crate::{gateway, icon, launch, os, procs};
@@ -12,10 +13,21 @@ pub struct NewProfile {
     pub id: Option<String>,
     pub name: String,
     pub kind: Kind,
-    pub env_file: Option<PathBuf>,
+    pub gateway: Option<GatewayInput>,
     pub color: Color,
     pub badge: Option<Vec<u8>>,
     pub copy_settings: bool,
+}
+
+/// What the form asks for a gateway profile. No Debug: the key must not end up in a log.
+#[derive(Deserialize)]
+pub struct GatewayInput {
+    pub base_url: String,
+    pub token: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub budget_usd: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -68,11 +80,16 @@ pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
     Store::update(paths, |store| {
         let id = n.id.unwrap_or_else(|| free_id(paths, store, &n.name));
         let (desktop, config) = dirs(paths, &id);
+        let gw = n.gateway.filter(|_| n.kind == Kind::Gateway);
+        if n.kind == Kind::Gateway && gw.is_none() {
+            return err("gateway_url", "");
+        }
+        let env_file = paths.gateway_env(&id);
         let p = Profile {
             id: id.clone(),
             name: n.name,
             kind: n.kind,
-            env_file: n.env_file.filter(|_| n.kind == Kind::Gateway),
+            env_file: gw.is_some().then(|| env_file.clone()),
             color: n.color,
             icon_style: if n.badge.is_some() { IconStyle::Badge } else { IconStyle::Color },
             desktop_dir: Some(desktop.clone()),
@@ -81,13 +98,15 @@ pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
             login_done: false,
             last_dir: None,
             usage: true,
-            budget_usd: None,
+            budget_usd: gw.as_ref().and_then(|g| g.budget_usd).filter(|b| b.is_finite() && *b > 0.),
         };
         store.insert(p.clone())?;
         if let Some(dir) = [&desktop, &config].into_iter().find(|d| d.exists()) {
             return err("dir_exists", dir.display());
         }
-        launch::gateway_env(&p)?;
+        if let Some(g) = gw {
+            write_gateway_env(&env_file, &GatewayEnv { base_url: g.base_url.trim().into(), token: g.token.trim().into(), model: g.model })?;
+        }
         let finish = || {
             write_icon(paths, &p, n.badge.as_deref())?;
             os::write_launcher(paths, &p, exe)?;
@@ -99,8 +118,33 @@ pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
             let _ = fs::remove_file(paths.small_icon(&id));
             let _ = os::remove_launcher(paths, &id);
             let _ = fs::remove_dir_all(&config);
+            let _ = fs::remove_file(&env_file);
         })?;
         Ok(id)
+    })
+}
+
+/// New address and key for a gateway profile, also given to its copy of Claude.
+/// A profile still reading a .env of its own moves to the file the app keeps.
+pub fn set_gateway(paths: &Paths, id: &str, base_url: &str, token: &str) -> Result<()> {
+    let _opening = paths.lock(id)?;
+    Store::update(paths, |store| {
+        let p = store.get_mut(id)?;
+        if p.kind != Kind::Gateway {
+            return err("not_gateway", &p.name);
+        }
+        if procs::running(&procs::list()?, p, paths).is_some() {
+            return err("running", &p.name);
+        }
+        let model = launch::gateway_env(p).ok().flatten().and_then(|e| e.model);
+        let env = GatewayEnv { base_url: base_url.trim().into(), token: token.trim().into(), model };
+        let file = paths.gateway_env(id);
+        write_gateway_env(&file, &env)?;
+        p.env_file = Some(file);
+        match &p.desktop_dir {
+            Some(dir) => gateway::update_key(dir, &env),
+            None => Ok(()),
+        }
     })
 }
 
@@ -238,7 +282,7 @@ pub fn plan_removal(paths: &Paths, store: &Store, id: &str, keep_data: bool) -> 
             return err("dir_protected", d.display());
         }
     }
-    let mut delete = vec![paths.apps(id)];
+    let mut delete = vec![paths.apps(id), paths.gateway_env(id)];
     if p.desktop_dir.is_some() {
         delete.push(os::launcher_path(paths, &p.name));
     }
@@ -267,6 +311,7 @@ pub fn remove(paths: &Paths, id: &str, keep_data: bool) -> Result<()> {
         let _ = fs::remove_file(paths.small_icon(id));
         let _ = fs::remove_file(paths.usage(id));
         let _ = fs::remove_file(paths.run().join(format!("{id}.command")));
+        let _ = fs::remove_file(paths.gateway_env(id));
         #[cfg(windows)]
         {
             let _ = fs::remove_file(os::ico_path(paths, id));
@@ -297,6 +342,7 @@ fn move_to_trash(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profile::DEFAULT;
     use crate::profile::testing::*;
     #[cfg(unix)]
     use serde_json::{Value, json};
@@ -307,7 +353,7 @@ mod tests {
     const EXE: &str = r"C:\x\claude-profile.exe";
 
     fn new(id: Option<&str>, name: &str) -> NewProfile {
-        NewProfile { id: id.map(Into::into), name: name.into(), kind: Kind::Account, env_file: None, color: Color::Violet, badge: None, copy_settings: false }
+        NewProfile { id: id.map(Into::into), name: name.into(), kind: Kind::Account, gateway: None, color: Color::Violet, badge: None, copy_settings: false }
     }
     #[cfg(unix)]
     fn put(file: PathBuf, text: &str) {
@@ -339,9 +385,10 @@ mod tests {
         let p = paths(d.path());
         let mut n = new(None, "Gw");
         n.kind = Kind::Gateway;
-        n.env_file = Some(d.path().join("none.env"));
+        n.gateway = Some(GatewayInput { base_url: "gw.test".into(), token: "k".into(), model: None, budget_usd: None });
         n.copy_settings = true;
-        assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "env_missing");
+        assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "gateway_url");
+        assert!(!p.gateway_env("gw").exists());
         fs::create_dir_all(os::launcher_path(&p, "Taken")).unwrap();
         let mut n = new(None, "Taken");
         n.copy_settings = true;
@@ -405,6 +452,38 @@ mod tests {
             assert_eq!(plan_removal(&p, &s, &id, false).map(|_| ()).unwrap_err().code, "dir_protected", "{dir:?}");
             s.profiles.pop();
         }
+    }
+
+    #[test]
+    fn gateway_from_the_form() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let mut n = new(None, "Entreprise");
+        n.kind = Kind::Gateway;
+        n.gateway = Some(GatewayInput { base_url: " https://gw.test ".into(), token: "sk-1 ".into(), model: None, budget_usd: Some(300.) });
+        let id = create(&p, n, Path::new(EXE)).unwrap();
+        let x = Store::load(&p).unwrap().get(&id).unwrap().clone();
+        assert_eq!((x.env_file.as_deref(), x.budget_usd), (Some(p.gateway_env(&id).as_path()), Some(300.)));
+        assert_eq!(launch::gateway_env(&x).unwrap().unwrap().token, "sk-1");
+
+        // An older profile reading its own .env moves to the app's file and keeps its model.
+        let own = p.home.join(".claude-old.env");
+        fs::write(&own, "ANTHROPIC_BASE_URL=https://old.test\nANTHROPIC_AUTH_TOKEN=old\nCLAUDE_MODEL=m1\n").unwrap();
+        Store::update(&p, |s| {
+            s.get_mut(&id)?.env_file = Some(own.clone());
+            Ok(())
+        })
+        .unwrap();
+        set_gateway(&p, &id, "https://new.test", "new").unwrap();
+        let x = Store::load(&p).unwrap().get(&id).unwrap().clone();
+        let env = launch::gateway_env(&x).unwrap().unwrap();
+        assert_eq!((env.base_url.as_str(), env.token.as_str(), env.model.as_deref()), ("https://new.test", "new", Some("m1")));
+        assert_eq!(fs::read_to_string(&own).unwrap().lines().nth(1), Some("ANTHROPIC_AUTH_TOKEN=old"));
+        assert_eq!(set_gateway(&p, &id, "https://new.test", "").unwrap_err().code, "gateway_token");
+        assert_eq!(set_gateway(&p, DEFAULT, "https://new.test", "k").unwrap_err().code, "not_gateway");
+
+        remove(&p, &id, false).unwrap();
+        assert!(!p.gateway_env(&id).exists() && own.exists());
     }
 
     #[test]

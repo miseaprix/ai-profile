@@ -38,9 +38,11 @@ L'icône de la barre des menus (macOS) ou près de l'horloge (Windows) liste les
 
 Un profil ouvre son propre Claude, à côté de ton Claude habituel, avec sa propre icône dans le Dock ou la barre des tâches.
 
+Pour une passerelle API, « Nouveau profil » → « Passerelle API » demande l'adresse de la passerelle, la clé et, au choix, le budget du mois. Pour changer l'adresse ou la clé plus tard : menu « … » de la carte → « Changer l'adresse ou la clé », profil arrêté.
+
 ![Un profil passerelle dans Claude Desktop sous Windows](docs/images/windows-gateway.png)
 
-En ligne de commande, avec `~/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) ou `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows) :
+En ligne de commande, avec `/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) ou `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows) :
 
 ```text
 claude-profile list
@@ -50,7 +52,7 @@ claude-profile cli <id> [-- arguments de claude]
 claude-profile remove <id>
 ```
 
-Un fichier `.env` de passerelle contient `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` et, au choix, `CLAUDE_MODEL`. Il est lu, jamais exécuté.
+En ligne de commande, `--gateway` lit une fois un fichier `.env` qui contient `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` et, au choix, `CLAUDE_MODEL` et `<QUELQUE_CHOSE>_BUDGET`. Il est lu, jamais exécuté, et l'app garde ensuite sa propre copie.
 
 ## Consommation
 
@@ -59,7 +61,7 @@ Les cartes, le panneau et, au choix, la barre des menus montrent ce qu'il reste 
 ![Le panneau de la barre des menus sous macOS](docs/images/macos-panel.png)
 
 - **Comptes claude.ai** : les limites de 5 heures et de 7 jours, demandées à Claude Code (`get_usage`). Aucun token consommé, aucune session créée. Claude Code doit être connecté une fois par profil : la carte le propose.
-- **Passerelles** : la dépense du mois, si la passerelle répond à `/user/daily/activity` (LiteLLM). Le budget vient des réglages, ou d'une variable `<QUELQUE_CHOSE>_BUDGET` du fichier `.env`.
+- **Passerelles** : la dépense du mois, si la passerelle répond à `/user/daily/activity` (LiteLLM). Le budget se saisit à la création du profil ou dans les réglages.
 
 L'app contacte seulement tes passerelles et, une fois par jour, GitHub pour chercher une nouvelle version. Les deux se désactivent dans les réglages.
 
@@ -68,7 +70,7 @@ L'app contacte seulement tes passerelles et, une fois par jour, GitHub pour cher
 - Chaque profil a un clone de `Claude.app` (APFS, presque sans espace disque), ouvert avec son propre `--user-data-dir` et son propre `CLAUDE_CONFIG_DIR`. `Claude.app` n'est jamais modifié.
 - L'icône est une icône Finder, hors de la signature d'Anthropic.
 - Une copie peut se rouvrir sans ses options après une mise à jour, donc sur le profil par défaut. `claude-profile` la ferme et la rouvre correctement, s'il est lancé.
-- Données : `~/Library/Application Support/claude-profile/`. La clé d'une passerelle n'est copiée que dans la configuration de Claude Desktop du profil.
+- Données : `~/Library/Application Support/claude-profile/`. L'adresse et la clé d'une passerelle sont dans `gateways/<profil>.env`, lisible par toi seul, et copiées dans la configuration de Claude Desktop du profil. La clé n'apparaît jamais dans une ligne de commande.
 
 ## Limites
 

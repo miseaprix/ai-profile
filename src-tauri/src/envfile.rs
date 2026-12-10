@@ -32,10 +32,35 @@ pub fn read_gateway_env(path: &Path) -> Result<GatewayEnv> {
         base_url: need("ANTHROPIC_BASE_URL")?,
         model: value(&text, "CLAUDE_MODEL"),
     };
-    if !env.base_url.starts_with("https://") && !env.base_url.starts_with("http://") {
+    if !good_url(&env.base_url) {
         return err("env_bad_url", path.display());
     }
     Ok(env)
+}
+
+fn good_url(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+/// Plain words only: they go between single quotes, one per line.
+fn plain(v: &str) -> bool {
+    !v.is_empty() && !v.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\'' || c == '"')
+}
+
+/// The settings the app keeps for a gateway profile, readable by the user only.
+pub fn write_gateway_env(path: &Path, env: &GatewayEnv) -> Result<()> {
+    if !good_url(&env.base_url) || !plain(&env.base_url) {
+        return err("gateway_url", "");
+    }
+    if !plain(&env.token) {
+        return err("gateway_token", "");
+    }
+    let mut text = format!("ANTHROPIC_BASE_URL='{}'\nANTHROPIC_AUTH_TOKEN='{}'\n", env.base_url, env.token);
+    if let Some(m) = env.model.as_deref().filter(|m| plain(m)) {
+        text.push_str(&format!("CLAUDE_MODEL='{m}'\n"));
+    }
+    std::fs::create_dir_all(path.parent().unwrap_or(path))?;
+    crate::profile::write_private(path, text.as_bytes())
 }
 
 /// Monthly budget in dollars: the last usable `<SOMETHING>_BUDGET` of the file, token budgets aside.
@@ -71,6 +96,24 @@ mod tests {
     fn fails(text: &str) -> (&'static str, String) {
         let e = read(text).err().expect("should fail");
         (e.code, e.detail)
+    }
+
+    #[test]
+    fn written_settings_read_back() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("gw/a.env");
+        let env = GatewayEnv { base_url: "https://gw.test/v1".into(), token: "sk-1#2".into(), model: Some("m1".into()) };
+        write_gateway_env(&f, &env).unwrap();
+        let back = read_gateway_env(&f).unwrap();
+        assert_eq!((back.base_url.as_str(), back.token.as_str(), back.model.as_deref()), ("https://gw.test/v1", "sk-1#2", Some("m1")));
+        assert!(!readable_by_others(&f));
+        let bad = |url: &str, token: &str| write_gateway_env(&f, &GatewayEnv { base_url: url.into(), token: token.into(), model: None }).unwrap_err().code;
+        assert_eq!(bad("gw.test", "k"), "gateway_url");
+        assert_eq!(bad("https://gw.test x", "k"), "gateway_url");
+        for token in ["", "a b", "a'b", "a\nb"] {
+            assert_eq!(bad("https://gw.test", token), "gateway_token", "{token:?}");
+        }
+        assert_eq!(read_gateway_env(&f).unwrap().token, "sk-1#2");
     }
 
     #[test]

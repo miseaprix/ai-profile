@@ -71,6 +71,10 @@ impl Paths {
     pub fn usage(&self, id: &str) -> PathBuf {
         self.root().join("usage").join(format!("{id}.jsonl"))
     }
+    /// Gateway address and key of a profile created in the app.
+    pub fn gateway_env(&self, id: &str) -> PathBuf {
+        self.root().join("gateways").join(format!("{id}.env"))
+    }
     pub fn run(&self) -> PathBuf {
         self.root().join("run")
     }

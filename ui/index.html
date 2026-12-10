@@ -24,8 +24,11 @@
     <label class="pick"><input type="radio" name="kind" value="account" checked><span data-t="account"></span></label>
     <label class="pick"><input type="radio" name="kind" value="gateway"><span data-t="gateway"></span></label>
   </fieldset>
-  <label class="f-env"><span data-t="env_file"></span><input name="env" list="env-files" autocomplete="off" spellcheck="false"><small data-t="env_help"></small></label>
-  <datalist id="env-files"></datalist>
+  <div class="f-gw">
+    <label><span data-t="gateway_url"></span><input name="url" type="url" placeholder="https://" autocomplete="off" spellcheck="false"></label>
+    <label><span data-t="gateway_token"></span><input name="token" type="password" autocomplete="off" spellcheck="false"><small data-t="gateway_help"></small></label>
+    <label><span data-t="gateway_budget"></span><input name="budget" type="number" min="1" step="any" autocomplete="off"></label>
+  </div>
   <fieldset class="f-icon"><legend data-t="icon"></legend>
     <div class="icon-edit">
       <img id="preview" width="80" height="80" alt="">
@@ -44,6 +47,14 @@
   <label class="check f-auto"><input type="checkbox" name="autostart" checked><span data-t="autostart"></span><small data-t="autostart_help"></small></label>
   <p class="error" role="alert"></p>
   <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary ok"></button></footer>
+</form></dialog>
+
+<dialog id="d-gateway"><form method="dialog">
+  <h2></h2>
+  <label><span data-t="gateway_url"></span><input name="url" type="url" placeholder="https://" autocomplete="off" spellcheck="false" required></label>
+  <label><span data-t="gateway_token"></span><input name="token" type="password" autocomplete="off" spellcheck="false" required><small data-t="gateway_key_help"></small></label>
+  <p class="error" role="alert"></p>
+  <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary" data-t="save"></button></footer>
 </form></dialog>
 
 <dialog id="d-rename"><form method="dialog">

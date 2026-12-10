@@ -79,7 +79,6 @@ function profileDialog(profile) {
   form.reset();
   $("h2", dialog).textContent = profile ? `${t("change_icon")} : ${profile.name}` : t("new");
   $(".ok", dialog).textContent = t(profile ? "save" : "create");
-  $("#env-files").replaceChildren(...state.env_files.map((value) => el("option", { value })));
   $("#colors").replaceChildren(
     ...COLORS.map((color) => {
       const label = el("label", { title: t(`color_${color}`) }, el("input", { type: "radio", name: "color", value: color, ariaLabel: t(`color_${color}`) }));
@@ -100,8 +99,8 @@ function profileDialog(profile) {
   let turn = 0;
   const update = async () => {
     const gateway = !profile && f.kind.value === "gateway";
-    $(".f-env", dialog).hidden = !gateway;
-    f.env.required = gateway;
+    $(".f-gw", dialog).hidden = !gateway;
+    f.url.required = f.token.required = gateway;
     $("#badge").hidden = f.style.value !== "badge";
     if (!state.claude_installed) return;
     const mine = ++turn;
@@ -121,8 +120,9 @@ function profileDialog(profile) {
     if (profile) return invoke("change_icon", { id: profile.id, ...icon });
     const gateway = f.kind.value === "gateway";
     const autostart = !$(".f-auto", dialog).hidden && f.autostart.checked;
+    const gw = gateway ? { base_url: f.url.value.trim(), token: f.token.value.trim(), budget_usd: f.budget.valueAsNumber || null } : null;
     await invoke("create", {
-      new: { id: null, name: f.name.value.trim(), kind: f.kind.value, env_file: gateway ? f.env.value.trim() : null, copy_settings: f.copy.checked, ...icon },
+      new: { id: null, name: f.name.value.trim(), kind: f.kind.value, gateway: gw, copy_settings: f.copy.checked, ...icon },
     });
     if (autostart) await saveSettings({}, true);
   });
@@ -163,6 +163,17 @@ function loginDialog(p) {
   ask("#d-login", () => invoke("open_desktop", { id: p.id }), () => clearInterval(timer));
   $(".primary", dialog).disabled = true;
   others().catch(failed);
+}
+
+function gatewayDialog(p) {
+  $("#d-gateway h2").textContent = t("gateway_title", { name: p.name });
+  const f = ask("#d-gateway", async (f) => {
+    await invoke("set_gateway", { id: p.id, baseUrl: f.url.value.trim(), token: f.token.value.trim() });
+    notice(t("key_updated", { name: p.name }));
+  });
+  f.url.value = p.gateway_url ?? "";
+  f.token.value = "";
+  f.token.focus();
 }
 
 function renameDialog(p) {
@@ -212,10 +223,7 @@ function openMenu(p, button) {
   const items = [
     ["rename", () => renameDialog(p)],
     own && state.claude_installed && ["change_icon", () => profileDialog(p)],
-    own && p.desktop_dir && p.kind === "gateway" && ["update_key", async () => {
-      await invoke("update_key", { id: p.id });
-      notice(t("key_updated", { name: p.name }));
-    }],
+    own && p.kind === "gateway" && ["update_key", () => gatewayDialog(p)],
     own && p.desktop_dir && p.kind === "account" && ["reconnect", () => loginDialog(p)],
     own && p.running && ["quit_profile", () => invoke("quit_profile", { id: p.id })],
     ["reveal", () => invoke("reveal", { id: p.id })],

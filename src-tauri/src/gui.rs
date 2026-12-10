@@ -4,7 +4,7 @@ use crate::import::{self, Candidate};
 use crate::manage::{self, NewProfile, Removal};
 use crate::profile::{Color, DEFAULT, Kind, Paths, Profile, Settings, Store};
 use crate::usage::{self, Fetched, Latest};
-use crate::{envfile, fetch, gateway, icon, launch, notify, os, procs};
+use crate::{envfile, fetch, icon, launch, notify, os, procs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -83,6 +83,8 @@ struct View {
     left: Option<usage::View>,
     /// Budget found in the .env file, used when the profile has none.
     env_budget: Option<f64>,
+    /// Shown when the address and key are changed. Never the key.
+    gateway_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -92,7 +94,6 @@ struct State {
     candidates: Vec<Candidate>,
     claude_installed: bool,
     autostart: bool,
-    env_files: Vec<String>,
     terminals: Vec<&'static str>,
     /// Profile whose sign-in guide was requested from the panel.
     login: Option<String>,
@@ -116,13 +117,11 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
         let _ = icon::claude_icon(&paths).and_then(|i| manage::save_icon(&paths, DEFAULT, &i));
     }
     let candidates = import::scan(&paths, &store);
-    let env_files = std::fs::read_dir(&paths.home).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
-    let mut env_files: Vec<_> = env_files.filter(|f| f.starts_with(".claude") && f.ends_with(".env")).map(|f| format!("~/{f}")).collect();
-    env_files.sort();
     let (now, known) = (now(), app.state::<Usage>().0.lock().unwrap().clone());
     let profiles = store.profiles.into_iter().map(|p| View {
         left: p.usage.then(|| known.get(&p.id).cloned().unwrap_or_default().view(now)),
         env_budget: p.env_file.as_deref().and_then(envfile::budget),
+        gateway_url: launch::gateway_env(&p).ok().flatten().map(|e| e.base_url),
         running: procs::running(&open, &p, &paths).is_some(),
         icon: std::fs::read(paths.small_icon(&p.id)).ok().map(|b| data_url(&b)),
         env_warning: p.env_file.as_deref().is_some_and(envfile::readable_by_others),
@@ -135,7 +134,6 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
         candidates,
         claude_installed: paths.claude_app.exists(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        env_files,
         // Windows opens its default terminal: nothing to choose.
         terminals: if cfg!(windows) { vec![] } else { ["iTerm"].into_iter().filter(|t| Path::new(&format!("/Applications/{t}.app")).exists()).collect() },
         login: if window.label() == "main" { app.state::<PendingLogin>().0.lock().unwrap().take() } else { None },
@@ -201,10 +199,7 @@ fn open_page(url: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn create(app: AppHandle, paths: P, mut new: NewProfile) -> Result<String> {
-    if let Some(rest) = new.env_file.as_ref().and_then(|f| f.strip_prefix("~").ok()) {
-        new.env_file = Some(paths.home.join(rest));
-    }
+fn create(app: AppHandle, paths: P, new: NewProfile) -> Result<String> {
     let id = manage::create(&paths, new, &exe()?)?;
     changed(&app)?;
     Ok(id)
@@ -229,17 +224,9 @@ fn preview_icon(paths: P, color: Color, badge: Option<Vec<u8>>) -> Result<String
 }
 
 #[tauri::command(async)]
-fn update_key(paths: P, id: String) -> Result<()> {
-    let _opening = paths.lock(&id)?;
-    let store = Store::load(&paths)?;
-    let p = store.get(&id)?;
-    if procs::running(&procs::list()?, p, &paths).is_some() {
-        return Err(Error::new("running", &p.name));
-    }
-    match (&p.desktop_dir, launch::gateway_env(p)?) {
-        (Some(dir), Some(env)) => gateway::update_key(dir, &env),
-        _ => Ok(()),
-    }
+fn set_gateway(app: AppHandle, paths: P, id: String, base_url: String, token: String) -> Result<()> {
+    manage::set_gateway(&paths, &id, &base_url, &token)?;
+    changed(&app)
 }
 
 #[tauri::command(async)]
@@ -735,7 +722,7 @@ pub fn run(hidden: bool) {
         .manage(Usage::default())
         .manage(PendingLogin::default())
         .invoke_handler(tauri::generate_handler![
-            state, open_desktop, open_terminal, create, rename, change_icon, preview_icon, update_key, fix_env_permissions, removal_plan, quit_profile,
+            state, open_desktop, open_terminal, create, rename, change_icon, preview_icon, set_gateway, fix_env_permissions, removal_plan, quit_profile,
             remove, import_profiles, reveal, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
             login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
             notifications, ask_notifications, notification_settings, test_notification

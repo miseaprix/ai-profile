@@ -38,9 +38,11 @@ The icon in the menu bar (macOS) or near the clock (Windows) lists your profiles
 
 A profile opens its own Claude, next to your usual one, with its own icon in the Dock or the taskbar.
 
+For an API gateway, "New profile" → "API gateway" asks for the gateway address, the key and, optionally, the monthly budget. To change the address or key later: the card's "…" menu → "Change address or key", with the profile stopped.
+
 ![A gateway profile in Claude Desktop on Windows](docs/images/windows-gateway.png)
 
-From the command line, with `~/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) or `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows):
+From the command line, with `/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) or `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows):
 
 ```text
 claude-profile list
@@ -50,7 +52,7 @@ claude-profile cli <id> [-- claude arguments]
 claude-profile remove <id>
 ```
 
-A gateway `.env` file contains `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and, optionally, `CLAUDE_MODEL`. It is read, never executed.
+On the command line, `--gateway` reads a `.env` file once: it contains `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and, optionally, `CLAUDE_MODEL` and `<SOMETHING>_BUDGET`. It is read, never executed, and the app then keeps its own copy.
 
 ## Usage
 
@@ -59,7 +61,7 @@ Cards, the menu bar panel and, if you choose, the menu bar itself show what is l
 ![The menu bar panel on macOS](docs/images/macos-panel.png)
 
 - **claude.ai accounts**: the 5-hour and 7-day limits, asked from Claude Code (`get_usage`). No tokens are used and no session is created. Claude Code must be signed in once per profile: the card offers it.
-- **Gateways**: this month's spending, for gateways that answer `/user/daily/activity` (LiteLLM). The budget comes from the settings, or from a `<SOMETHING>_BUDGET` variable in the `.env` file.
+- **Gateways**: this month's spending, for gateways that answer `/user/daily/activity` (LiteLLM). The budget is entered when the profile is created, or in the settings.
 
 The app only contacts your gateways and, once a day, GitHub to look for a new version. Both can be turned off in the settings.
 
@@ -68,7 +70,7 @@ The app only contacts your gateways and, once a day, GitHub to look for a new ve
 - Each profile has a clone of `Claude.app` (APFS, almost no disk space), opened with its own `--user-data-dir` and its own `CLAUDE_CONFIG_DIR`. `Claude.app` itself is never modified.
 - The icon is a Finder icon, outside Anthropic's signature.
 - After an update, a copy may reopen without its options, and so on the default profile. If `claude-profile` is running, it closes the copy and reopens it correctly.
-- Data lives in `~/Library/Application Support/claude-profile/`. A gateway key is only copied into that profile's Claude Desktop configuration.
+- Data lives in `~/Library/Application Support/claude-profile/`. A gateway's address and key are in `gateways/<profile>.env`, readable only by you, and copied into that profile's Claude Desktop configuration. The key never appears on a command line.
 
 ## Limitations
 
