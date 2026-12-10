@@ -9,9 +9,9 @@ App installée depuis le `.dmg` de la release GitHub.
 - Profil passerelle créé depuis le formulaire, lancé et utilisé par l'utilisateur : il fonctionne.
 - L'adresse et la clé sont dans `gateways/<profil>.env`, droits 600 ; le budget saisi est dans les réglages du profil.
 - La clé n'apparaît dans la ligne de commande d'aucun processus. Claude Desktop la garde chiffrée dans sa propre configuration.
+- « Changer l'adresse ou la clé » sur un profil importé qui lisait son propre `.env` : il passe sur `gateways/<profil>.env` (600) avec la nouvelle adresse et la nouvelle clé, la configuration de Claude Desktop du profil suit, l'ancien `.env` n'est pas modifié.
 - Suppression de ce profil : son fichier `gateways/<profil>.env`, son icône, sa copie de Claude, son raccourci et ses dossiers de données sont enlevés ; les autres profils ne bougent pas.
 
 ## Pas vérifié
 
-- « Changer l'adresse ou la clé » sur un profil existant (couvert par les tests automatiques).
 - Windows : seulement les tests automatiques sur GitHub.
