@@ -70,7 +70,9 @@ App installée depuis le `.dmg` du brouillon de release, construit par GitHub Ac
 
 - Notifications : l'ancien système (plugin) laissait macOS ranger les notifications sans les afficher, et claude-profile n'apparaissait pas dans Réglages Système → Notifications. Remplacé sur macOS par le système actuel : question de macOS au premier lancement, ligne « Notifications » dans Réglages → Général (Autoriser, Ouvrir les Réglages Système, Essayer). Vérifié : passage de « Refusées » à « Autorisées », bannière d'essai vue, puis de nouveau avec l'app du `.dmg` reconstruit (étiquette sur `f31c41c`).
 
+- Pourcentage dans la barre des menus (profils renommés ici de façon générique) : « Claude, 5 h » affiche 94 %, comme la carte ; « Entreprise, Mois » affiche 95 % (284,92 $ restants sur 300 $, budget lu dans le fichier `.env`) ; « Aucun » efface le texte. Le choix est gardé dans les réglages.
+- Installation depuis la release téléchargée dans le navigateur : refus de macOS, « Ouvrir quand même » dans Confidentialité et sécurité, puis l'app s'ouvre. Après le passage de `~/Applications` à `/Applications`, les raccourcis des profils se mettent à jour seuls ; l'ouverture au démarrage suit après l'avoir désactivée puis réactivée.
+
 ## Pas vérifié
 
-- Premier lancement après un vrai téléchargement par le navigateur (« Ouvrir quand même »).
-- Pourcentage dans la barre des menus, bouton Terminal.
+- Bouton Terminal.
