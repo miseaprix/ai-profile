@@ -16,7 +16,19 @@ Télécharge le fichier de ton système sur la page [Releases](https://github.co
 
 **Windows** : `claude-profile_<version>_x64-setup.exe`. Il s'installe pour toi seul, sans droits administrateur. L'installeur n'est pas signé : SmartScreen affiche « Windows a protégé votre ordinateur », clique « Informations complémentaires » puis « Exécuter quand même ». Lance-le depuis l'Explorateur de fichiers, pas depuis le terminal de Claude Desktop.
 
-**macOS** : `claude-profile_<version>_aarch64.dmg`. Ouvre-le et glisse `claude-profile` dans `Applications`. L'app n'est pas signée par Apple : la première fois, macOS refuse de l'ouvrir. Va dans Réglages Système → Confidentialité et sécurité et clique « Ouvrir quand même ». Au premier lancement, macOS demande aussi si claude-profile peut envoyer des notifications : accepte pour être prévenu d'une nouvelle version ou d'un Claude rouvert sur le mauvais profil. Réglages → Général montre l'état et aide à changer d'avis.
+**macOS** : `claude-profile_<version>_aarch64.dmg`. Ouvre-le et glisse `claude-profile` dans `Applications`.
+
+L'app n'est pas signée par Apple : la première fois, macOS refuse de l'ouvrir.
+
+1. Ouvre claude-profile. macOS affiche « Élément claude-profile non ouvert » : clique **Terminé**, pas « Placer dans la corbeille ».
+2. Ouvre Réglages Système → Confidentialité et sécurité, et descends tout en bas, à la section **Sécurité**. Sous « Autoriser les applications depuis », une ligne indique que claude-profile a été bloqué : clique **Ouvrir quand même**. Si la ligne n'y est pas, quitte et rouvre Réglages Système.
+3. Valide avec Touch ID ou ton mot de passe, puis clique **Ouvrir**.
+
+Le bouton reste disponible environ une heure après le refus. Passé ce délai, rouvre claude-profile pour le faire revenir. Ensuite, l'app s'ouvre normalement.
+
+Au premier lancement, macOS demande aussi si claude-profile peut envoyer des notifications : accepte pour être prévenu d'une nouvelle version ou d'un Claude rouvert sur le mauvais profil. Réglages → Général montre l'état et aide à changer d'avis.
+
+**Mettre à jour** : quitte claude-profile (icône de la barre des menus → Quitter claude-profile), remplace l'app par la nouvelle, puis rouvre-la. Tes profils, réglages et Claude ouverts ne bougent pas. Si l'app change de dossier (par exemple de `~/Applications` vers `Applications`), désactive puis réactive « Ouvrir claude-profile au démarrage de la session » dans Réglages → Général : sinon l'ouverture au démarrage vise l'ancien emplacement. Les raccourcis des profils se mettent à jour seuls.
 
 Pour la compiler toi-même, voir [Développer](#développer).
 
