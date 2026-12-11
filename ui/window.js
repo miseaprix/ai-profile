@@ -96,6 +96,25 @@ function profileDialog(profile) {
   $(".f-icon", dialog).hidden = !state.claude_installed;
   $(".f-auto", dialog).hidden = !!profile || hasExtraDesktop() || state.autostart;
 
+  f.copy_from.replaceChildren(
+    el("option", { value: "", textContent: t("copy_none") }),
+    ...state.profiles.map((p) => el("option", { value: p.id, textContent: p.name })),
+  );
+  let folder = null;
+  const showFolder = () => {
+    $("#folder").textContent = folder ?? t("folder_default");
+    $("#folder-clear").hidden = !folder;
+  };
+  $("#folder-pick").onclick = async () => {
+    folder = (await invoke("pick_folder", { title: t("config_dir") })) ?? folder;
+    showFolder();
+  };
+  $("#folder-clear").onclick = () => {
+    folder = null;
+    showFolder();
+  };
+  showFolder();
+
   let turn = 0;
   const update = async () => {
     const gateway = !profile && f.kind.value === "gateway";
@@ -122,7 +141,7 @@ function profileDialog(profile) {
     const autostart = !$(".f-auto", dialog).hidden && f.autostart.checked;
     const gw = gateway ? { base_url: f.url.value.trim(), token: f.token.value.trim(), budget_usd: f.budget.valueAsNumber || null } : null;
     await invoke("create", {
-      new: { id: null, name: f.name.value.trim(), kind: f.kind.value, gateway: gw, copy_settings: f.copy.checked, ...icon },
+      new: { id: null, name: f.name.value.trim(), kind: f.kind.value, gateway: gw, copy_from: f.copy_from.value || null, config_dir: folder, isolate: f.isolate.checked, ...icon },
     });
     if (autostart) await saveSettings({}, true);
   });

@@ -46,7 +46,7 @@ From the command line, with `/Applications/claude-profile.app/Contents/MacOS/cla
 
 ```text
 claude-profile list
-claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>]
+claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]
 claude-profile app <id>
 claude-profile cli <id> [-- claude arguments]
 claude-profile remove <id>

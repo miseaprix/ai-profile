@@ -43,7 +43,51 @@
       </div>
     </div>
   </fieldset>
-  <label class="check f-new"><input type="checkbox" name="copy"><span data-t="copy_settings"></span><small data-t="copy_settings_help"></small></label>
+  <fieldset class="f-new"><legend data-t="config_dir"></legend>
+    <div class="folder"><span id="folder"></span><button type="button" id="folder-pick" data-t="folder_pick"></button><button type="button" id="folder-clear" data-t="folder_clear"></button></div>
+    <small data-t="config_dir_help"></small>
+    <details class="why">
+      <summary data-t="config_why"></summary>
+      <p data-t="config_what"></p>
+      <ul>
+        <li data-t="config_what_plugins"></li>
+        <li data-t="config_what_mcp"></li>
+        <li data-t="config_what_settings"></li>
+        <li data-t="config_what_history"></li>
+      </ul>
+      <p data-t="config_why_uses"></p>
+      <ul>
+        <li data-t="config_why_split"></li>
+        <li data-t="config_why_client"></li>
+        <li data-t="config_why_share"></li>
+      </ul>
+      <p data-t="config_why_project"></p>
+    </details>
+  </fieldset>
+  <div class="f-new">
+    <label class="check"><input type="checkbox" name="isolate" checked><span data-t="isolate"></span></label>
+    <div class="hint indent">
+      <p data-t="isolate_help"></p>
+      <ul>
+        <li data-t="isolate_connectors"></li>
+        <li data-t="isolate_skills"></li>
+      </ul>
+      <p data-t="isolate_rest"></p>
+    </div>
+  </div>
+  <div class="f-new">
+    <label><span data-t="copy_settings"></span><select name="copy_from"></select></label>
+    <div class="hint">
+      <p data-t="copy_what"></p>
+      <ul>
+        <li data-t="copy_what_files"></li>
+        <li data-t="copy_what_dirs"></li>
+      </ul>
+      <p data-t="copy_never"></p>
+      <p data-t="copy_secrets"></p>
+      <p data-t="copy_existing"></p>
+    </div>
+  </div>
   <label class="check f-auto"><input type="checkbox" name="autostart" checked><span data-t="autostart"></span><small data-t="autostart_help"></small></label>
   <p class="error" role="alert"></p>
   <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary ok"></button></footer>

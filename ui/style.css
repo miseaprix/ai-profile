@@ -145,6 +145,14 @@ dialog input:not([type="radio"], [type="checkbox"], [type="file"]), select {
   inline-size: 100%; padding: 7px 10px; border: 1px solid #33426a; border-radius: 8px; background: var(--night); user-select: text;
 }
 .f-gw { display: grid; gap: 16px; }
+.folder { display: flex; align-items: center; gap: 8px; }
+.folder > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; padding: 7px 10px; border: 1px solid #33426a; border-radius: 8px; background: var(--night); }
+.why, .hint { margin-block-start: 6px; color: var(--quiet); font-size: 12px; line-height: 1.45; }
+.why summary { cursor: pointer; color: var(--text); }
+.why p, .why ul, .hint p, .hint ul { margin-block: 4px 0; }
+.why ul, .hint ul { padding-inline-start: 18px; }
+.why strong, .hint strong, dialog small strong { color: var(--text); font-weight: 600; }
+.hint.indent { padding-inline-start: 28px; }
 fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .pick { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 16px; }
 .pick > span { margin: 0 !important; font-weight: 400 !important; }

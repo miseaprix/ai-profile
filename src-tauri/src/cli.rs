@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 const USAGE: &str = "Usage:
   claude-profile list
-  claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>]
+  claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]
   claude-profile app <id>
   claude-profile cli <id> [-- <claude arguments>]
   claude-profile remove <id>
@@ -18,7 +18,7 @@ Colors: orange red amber green cyan blue violet pink";
 #[derive(Debug, PartialEq)]
 pub enum Cmd {
     List,
-    Add { id: String, name: String, gateway: Option<PathBuf>, color: Color, badge: Option<PathBuf> },
+    Add { id: String, name: String, gateway: Option<PathBuf>, color: Color, badge: Option<PathBuf>, config: Option<String>, copy_from: Option<String> },
     App(String),
     Cli(String, Vec<OsString>),
     Remove(String),
@@ -45,17 +45,19 @@ pub fn parse(args: &[OsString]) -> Option<std::result::Result<Cmd, ()>> {
 }
 
 fn parse_add(id: &str, options: &[&str]) -> Option<Cmd> {
-    let (mut name, mut gateway, mut color, mut badge) = (id.to_string(), None, Color::Violet, None);
+    let (mut name, mut gateway, mut color, mut badge, mut config, mut copy_from) = (id.to_string(), None, Color::Violet, None, None, None);
     for pair in options.chunks(2) {
         match pair[0] {
             "--name" => name = pair[1].into(),
             "--gateway" => gateway = Some(pair[1].into()),
             "--badge" => badge = Some(pair[1].into()),
+            "--config" => config = Some(pair[1].into()),
+            "--copy-from" => copy_from = Some(pair[1].into()),
             "--color" => color = serde_json::from_value(pair[1].into()).ok()?,
             _ => return None,
         }
     }
-    Some(Cmd::Add { id: id.into(), name, gateway, color, badge })
+    Some(Cmd::Add { id: id.into(), name, gateway, color, badge, config, copy_from })
 }
 
 /// Runs a command and returns the exit code.
@@ -91,7 +93,7 @@ fn execute(paths: &Paths, cmd: Cmd) -> Result<()> {
             launch::desktop(paths, &id)?;
         }
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
-        Cmd::Add { id, name, gateway, color, badge } => {
+        Cmd::Add { id, name, gateway, color, badge, config, copy_from } => {
             // The file is read once: the app keeps its own copy of the address and key.
             let gateway = gateway.map(|f| -> Result<GatewayInput> {
                 let env = envfile::read_gateway_env(&f)?;
@@ -100,7 +102,7 @@ fn execute(paths: &Paths, cmd: Cmd) -> Result<()> {
             let gateway = gateway.transpose()?;
             let kind = if gateway.is_some() { Kind::Gateway } else { Kind::Account };
             let badge = badge.map(std::fs::read).transpose()?;
-            let new = NewProfile { id: Some(id), name, kind, gateway, color, badge, copy_settings: false };
+            let new = NewProfile { id: Some(id), name, kind, gateway, color, badge, copy_from, config_dir: config, isolate: false };
             println!("{}", manage::create(paths, new, &std::env::current_exe()?)?);
         }
         Cmd::Remove(id) => {
@@ -140,9 +142,10 @@ mod tests {
         assert_eq!(p("cli entreprise"), Some(Ok(Cmd::Cli("entreprise".into(), vec![]))));
         assert_eq!(
             p("add client --name Client --gateway /a.env --color blue --badge /b.png"),
-            Some(Ok(Cmd::Add { id: "client".into(), name: "Client".into(), gateway: Some("/a.env".into()), color: Color::Blue, badge: Some("/b.png".into()) }))
+            Some(Ok(Cmd::Add { id: "client".into(), name: "Client".into(), gateway: Some("/a.env".into()), color: Color::Blue, badge: Some("/b.png".into()), config: None, copy_from: None }))
         );
-        assert_eq!(p("add client"), Some(Ok(Cmd::Add { id: "client".into(), name: "client".into(), gateway: None, color: Color::Violet, badge: None })));
+        assert_eq!(p("add client"), Some(Ok(Cmd::Add { id: "client".into(), name: "client".into(), gateway: None, color: Color::Violet, badge: None, config: None, copy_from: None })));
+        assert_eq!(p("add max --config ~/.claude-compagnie"), Some(Ok(Cmd::Add { id: "max".into(), name: "max".into(), gateway: None, color: Color::Violet, badge: None, config: Some("~/.claude-compagnie".into()), copy_from: None })));
         for bad in ["app", "cli", "remove", "app a b", "cli a -p", "add", "add a --color mauve", "add a --name", "add a --x y", "liste", "--oops"] {
             assert_eq!(p(bad), Some(Err(())), "{bad}");
         }

@@ -20,10 +20,13 @@ export function notice(text, action) {
   box.hidden = !text;
 }
 
+// **text** in a translation is shown in bold. Built from text nodes: never parsed as HTML.
+const rich = (text) => text.split("**").map((part, i) => (i % 2 ? el("strong", { textContent: part }) : part));
+
 async function translate() {
   i18n = await invoke("i18n");
   document.documentElement.lang = i18n.lang;
-  document.querySelectorAll("[data-t]").forEach((n) => (n.textContent = t(n.dataset.t)));
+  document.querySelectorAll("[data-t]").forEach((n) => n.replaceChildren(...rich(t(n.dataset.t))));
 }
 
 export function iconOf(p) {

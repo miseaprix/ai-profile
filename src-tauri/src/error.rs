@@ -33,6 +33,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("claude_not_found", "The 'claude' command was not found in PATH{detail}"),
     ("stray_stuck", "A copy of Claude opened on the wrong profile does not close. Quit it, then try again: {detail}"),
     ("open_failed", "Claude did not open: {detail}"),
+    ("bad_config_dir", "The configuration folder must be inside your home folder, such as ~/.claude-work: {detail}"),
+    ("settings_invalid", "This settings.json cannot be read, it was left untouched. Fix it, or create the profile without isolating it: {detail}"),
     ("dir_exists", "This folder already exists, choose another id: {detail}"),
     ("default_protected", "The default profile cannot be removed{detail}"),
     ("running", "Quit this Claude first: {detail}"),

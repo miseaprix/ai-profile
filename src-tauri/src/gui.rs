@@ -264,6 +264,14 @@ fn import_profiles(app: AppHandle, paths: P, ids: Vec<String>) -> Result<()> {
     changed(&app)
 }
 
+/// The system's folder picker, opened on the home folder. None: cancelled.
+#[tauri::command(async)]
+fn pick_folder(app: AppHandle, window: WebviewWindow, paths: P, title: String) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().set_parent(&window).set_directory(&paths.home).set_title(title).blocking_pick_folder()?;
+    Some(picked.into_path().ok()?.display().to_string())
+}
+
 #[tauri::command(async)]
 fn reveal(paths: P, id: String) -> Result<()> {
     let store = Store::load(&paths)?;
@@ -717,13 +725,14 @@ pub fn run(hidden: bool) {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
         .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Paths::system())
         .manage(PanelClosed::default())
         .manage(Usage::default())
         .manage(PendingLogin::default())
         .invoke_handler(tauri::generate_handler![
             state, open_desktop, open_terminal, create, rename, change_icon, preview_icon, set_gateway, fix_env_permissions, removal_plan, quit_profile,
-            remove, import_profiles, reveal, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
+            remove, import_profiles, reveal, pick_folder, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
             login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
             notifications, ask_notifications, notification_settings, test_notification
         ])

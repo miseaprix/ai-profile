@@ -16,7 +16,15 @@ pub struct NewProfile {
     pub gateway: Option<GatewayInput>,
     pub color: Color,
     pub badge: Option<Vec<u8>>,
-    pub copy_settings: bool,
+    /// Profile whose Claude Code settings are copied once. None: nothing copied.
+    #[serde(default)]
+    pub copy_from: Option<String>,
+    /// None: ~/.claude-<id>. An existing folder is shared, kept when the profile goes.
+    #[serde(default)]
+    pub config_dir: Option<String>,
+    /// Keeps the claude.ai account's connectors and skills out of this profile.
+    #[serde(default)]
+    pub isolate: bool,
 }
 
 /// What the form asks for a gateway profile. No Debug: the key must not end up in a log.
@@ -67,6 +75,20 @@ fn dirs(paths: &Paths, id: &str) -> (PathBuf, PathBuf) {
     paths.profile_dirs(id)
 }
 
+/// `~/x` or an absolute path inside the home folder, never the home folder itself.
+fn chosen_config(paths: &Paths, dir: &str) -> Result<PathBuf> {
+    let dir = dir.trim();
+    let path = match dir.strip_prefix("~/").or(dir.strip_prefix("~\\")) {
+        Some(rest) => paths.home.join(rest),
+        None => PathBuf::from(dir),
+    };
+    let inside = path.is_absolute() && path.starts_with(&paths.home) && path != paths.home;
+    if !inside || path.components().any(|c| c == std::path::Component::ParentDir) {
+        return err("bad_config_dir", dir);
+    }
+    Ok(path)
+}
+
 fn free_id(paths: &Paths, store: &Store, name: &str) -> String {
     let base = slug(name);
     let free = |id: &String| {
@@ -79,7 +101,12 @@ fn free_id(paths: &Paths, store: &Store, name: &str) -> String {
 pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
     Store::update(paths, |store| {
         let id = n.id.unwrap_or_else(|| free_id(paths, store, &n.name));
-        let (desktop, config) = dirs(paths, &id);
+        let (desktop, derived) = dirs(paths, &id);
+        let chosen = n.config_dir.as_deref().map(str::trim).filter(|d| !d.is_empty());
+        let config = chosen.map(|d| chosen_config(paths, d)).transpose()?.unwrap_or(derived);
+        // A folder picked by hand may already hold a sign-in, history or settings: left as it is.
+        let shared = chosen.is_some() && config.exists();
+        let source = n.copy_from.as_deref().map(|from| store.get(from).map(|x| x.config_dir.clone())).transpose()?;
         let gw = n.gateway.filter(|_| n.kind == Kind::Gateway);
         if n.kind == Kind::Gateway && gw.is_none() {
             return err("gateway_url", "");
@@ -94,14 +121,14 @@ pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
             icon_style: if n.badge.is_some() { IconStyle::Badge } else { IconStyle::Color },
             desktop_dir: Some(desktop.clone()),
             config_dir: config.clone(),
-            imported: false,
+            imported: shared,
             login_done: false,
             last_dir: None,
             usage: true,
             budget_usd: gw.as_ref().and_then(|g| g.budget_usd).filter(|b| b.is_finite() && *b > 0.),
         };
         store.insert(p.clone())?;
-        if let Some(dir) = [&desktop, &config].into_iter().find(|d| d.exists()) {
+        if let Some(dir) = [&desktop, &config].into_iter().find(|d| d.exists() && !(shared && *d == &config)) {
             return err("dir_exists", dir.display());
         }
         if let Some(g) = gw {
@@ -110,14 +137,19 @@ pub fn create(paths: &Paths, n: NewProfile, exe: &Path) -> Result<String> {
         let finish = || {
             write_icon(paths, &p, n.badge.as_deref())?;
             os::write_launcher(paths, &p, exe)?;
-            if n.copy_settings { copy_settings(&paths.home.join(".claude"), &config) } else { Ok(()) }
+            if let Some(from) = source.as_deref().filter(|_| !shared) {
+                copy_settings(from, &config)?;
+            }
+            if n.isolate { isolate(&config) } else { Ok(()) }
         };
         finish().inspect_err(|_| {
             // Everything below was created a moment ago by this call.
             let _ = fs::remove_file(paths.icon(&id));
             let _ = fs::remove_file(paths.small_icon(&id));
             let _ = os::remove_launcher(paths, &id);
-            let _ = fs::remove_dir_all(&config);
+            if !shared {
+                let _ = fs::remove_dir_all(&config);
+            }
             let _ = fs::remove_file(&env_file);
         })?;
         Ok(id)
@@ -211,6 +243,24 @@ pub fn copy_settings(from: &Path, to: &Path) -> Result<()> {
         write_private(&to.join("settings.json"), serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes())?;
     }
     Ok(())
+}
+
+/// Turns off what Claude Code brings from a claude.ai account: its MCP connectors and its
+/// skills. The rest of settings.json stays as it is; one that cannot be read is left untouched.
+pub fn isolate(config: &Path) -> Result<()> {
+    launch::create_private_dir(config)?;
+    let file = config.join("settings.json");
+    let mut v = match fs::read(&file) {
+        Ok(b) => match serde_json::from_slice(&b) {
+            Ok(serde_json::Value::Object(v)) => v,
+            _ => return err("settings_invalid", file.display()),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => return Err(e.into()),
+    };
+    v.insert("disableClaudeAiConnectors".into(), true.into());
+    v.insert("syncClaudeAiSkills".into(), false.into());
+    write_private(&file, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes())
 }
 
 /// Follows `@file.md` imports that stay inside `from`.
@@ -353,7 +403,7 @@ mod tests {
     const EXE: &str = r"C:\x\claude-profile.exe";
 
     fn new(id: Option<&str>, name: &str) -> NewProfile {
-        NewProfile { id: id.map(Into::into), name: name.into(), kind: Kind::Account, gateway: None, color: Color::Violet, badge: None, copy_settings: false }
+        NewProfile { id: id.map(Into::into), name: name.into(), kind: Kind::Account, gateway: None, color: Color::Violet, badge: None, copy_from: None, config_dir: None, isolate: false }
     }
     #[cfg(unix)]
     fn put(file: PathBuf, text: &str) {
@@ -380,18 +430,79 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_folder_is_shared_and_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let shared = p.home.join(".claude-compagnie");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("settings.json"), "{}").unwrap();
+        for bad in ["/etc", "~/../x", "relative", "~/"] {
+            let mut n = new(Some("bad"), "Bad");
+            n.config_dir = Some(bad.into());
+            assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "bad_config_dir", "{bad}");
+        }
+        let mut n = new(Some("max"), "Max");
+        (n.config_dir, n.copy_from) = (Some(" ~/.claude-compagnie ".into()), Some("default".into()));
+        create(&p, n, Path::new(EXE)).unwrap();
+        let store = Store::load(&p).unwrap();
+        let x = store.get("max").unwrap();
+        assert_eq!((&x.config_dir, x.imported), (&shared, true));
+        assert_eq!(fs::read_to_string(shared.join("settings.json")).unwrap(), "{}");
+        assert_eq!(plan_removal(&p, &store, "max", true).unwrap().keep, std::slice::from_ref(&shared));
+        // A new folder is the profile's own.
+        let mut n = new(Some("fresh"), "Fresh");
+        n.config_dir = Some("~/work/claude".into());
+        create(&p, n, Path::new(EXE)).unwrap();
+        assert!(!Store::load(&p).unwrap().get("fresh").unwrap().imported);
+    }
+
+    #[test]
+    fn settings_come_from_the_chosen_profile() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        fs::create_dir_all(p.home.join(".claude")).unwrap();
+        fs::write(p.home.join(".claude/CLAUDE.md"), "perso").unwrap();
+        create(&p, new(Some("pro"), "Pro"), Path::new(EXE)).unwrap();
+        fs::create_dir_all(p.home.join(".claude-pro")).unwrap();
+        fs::write(p.home.join(".claude-pro/CLAUDE.md"), "pro").unwrap();
+        let mut n = new(Some("pro2"), "Pro 2");
+        n.copy_from = Some("pro".into());
+        create(&p, n, Path::new(EXE)).unwrap();
+        assert_eq!(fs::read_to_string(p.home.join(".claude-pro2/CLAUDE.md")).unwrap(), "pro");
+        let mut n = new(Some("x"), "X");
+        n.copy_from = Some("nope".into());
+        assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "not_found");
+    }
+
+    #[test]
+    fn isolation_keeps_the_rest_of_the_settings() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("c");
+        isolate(&dir).unwrap();
+        let read = || fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&read()).unwrap(), serde_json::json!({"disableClaudeAiConnectors": true, "syncClaudeAiSkills": false}));
+        fs::write(dir.join("settings.json"), r#"{"theme":"dark","syncClaudeAiSkills":true,"deniedMcpServers":[{"serverName":"claude.ai Gmail"}]}"#).unwrap();
+        isolate(&dir).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&read()).unwrap();
+        assert_eq!(v, serde_json::json!({"theme": "dark", "syncClaudeAiSkills": false, "deniedMcpServers": [{"serverName": "claude.ai Gmail"}], "disableClaudeAiConnectors": true}));
+        fs::write(dir.join("settings.json"), "{oops").unwrap();
+        assert_eq!(isolate(&dir).unwrap_err().code, "settings_invalid");
+        assert_eq!(read(), "{oops");
+    }
+
+    #[test]
     fn failed_creation_leaves_nothing() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let mut n = new(None, "Gw");
         n.kind = Kind::Gateway;
         n.gateway = Some(GatewayInput { base_url: "gw.test".into(), token: "k".into(), model: None, budget_usd: None });
-        n.copy_settings = true;
+        n.copy_from = Some("default".into());
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "gateway_url");
         assert!(!p.gateway_env("gw").exists());
         fs::create_dir_all(os::launcher_path(&p, "Taken")).unwrap();
         let mut n = new(None, "Taken");
-        n.copy_settings = true;
+        n.copy_from = Some("default".into());
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "launcher_exists");
         assert_eq!(Store::load(&p).unwrap().profiles.len(), 1);
         assert!(!p.home.join(".claude-gw").exists() && !p.home.join(".claude-taken").exists());
