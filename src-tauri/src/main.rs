@@ -17,7 +17,7 @@ fn main() {
         // Started from Claude Desktop's terminal: the profile list would be another, hidden one.
         if win::in_other_package(&Paths::system()) {
             if cmd.is_some() {
-                eprintln!("{}", claude_profile::error::Error::new("sandboxed", ""));
+                eprintln!("{}", cli::error_message(&claude_profile::error::Error::new("sandboxed", "")));
                 std::process::exit(1);
             }
             if win::relaunch_outside() {

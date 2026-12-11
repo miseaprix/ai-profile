@@ -173,7 +173,7 @@ function loginDialog(p) {
   $("h2", dialog).textContent = t("login_title", { name: p.name });
   const others = async () => {
     const names = await invoke("other_claudes", { id: p.id });
-    $("p", dialog).textContent = t(names.length ? "login_help" : "login_ready");
+    $("#login-state").textContent = t(names.length ? "login_help" : "login_ready");
     $("ul", dialog).replaceChildren(...names.map((n) => el("li", { textContent: n })));
     $(".primary", dialog).disabled = names.length > 0;
   };

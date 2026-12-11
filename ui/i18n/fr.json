@@ -80,7 +80,9 @@
   "import_history": "Les anciennes sessions de l'onglet Code restent dans ~/.claude et peuvent ne plus s'ouvrir depuis ce profil.",
   "import_selected": "Importer la sélection",
   "login_title": "Connecter {name}",
-  "login_help": "Le lien de connexion s'ouvre dans n'importe quel Claude ouvert. Quitte d'abord les autres :",
+  "login_once": "**Une seule fois**, pour connecter ce profil à son compte claude.ai. Ensuite, il s'ouvre directement, même avec d'autres Claude ouverts.",
+  "login_why": "**Contrainte technique** : après la connexion, le navigateur revient à Claude par un lien claude://, que le système donne à n'importe quel Claude ouvert, pas forcément celui-ci.",
+  "login_help": "Quitte d'abord les autres Claude :",
   "login_ready": "Aucun autre Claude n'est ouvert. Tu peux continuer.",
   "remove_title": "Supprimer {name} ?",
   "remove_delete": "Supprimé",
@@ -202,5 +204,13 @@
   "gateway_key_help": "Le profil doit être arrêté. La clé actuelle n'est pas affichée : saisis la nouvelle.",
   "error.gateway_url": "L'adresse doit commencer par https:// ou http://, sans espace.",
   "error.gateway_token": "La clé est vide, ou contient des espaces ou des guillemets.",
-  "error.not_gateway": "Ce profil n'a pas de passerelle : {detail}"
+  "error.not_gateway": "Ce profil n'a pas de passerelle : {detail}",
+  "cli_usage": "Utilisation :\n  claude-profile list\n  claude-profile add <id> [--name <nom>] [--gateway <fichier.env>] [--color <couleur>] [--badge <image>] [--config <dossier>] [--copy-from <id>]\n  claude-profile app <id>\n  claude-profile cli <id> [-- <arguments de claude>]\n  claude-profile remove <id>\n\nCouleurs : orange red amber green cyan blue violet pink",
+  "cli_open": "ouvert",
+  "cli_stopped": "arrêté",
+  "cli_terminal_only": "terminal seulement",
+  "cli_delete": "Supprimer",
+  "cli_trash": "Mettre à la corbeille",
+  "cli_keep": "Garder",
+  "cli_confirm": "Continuer ? [o/N]"
 }

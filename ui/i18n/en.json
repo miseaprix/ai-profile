@@ -80,7 +80,9 @@
   "import_history": "Earlier Code tab sessions stay in ~/.claude and may no longer open from this profile.",
   "import_selected": "Import selected",
   "login_title": "Sign in to {name}",
-  "login_help": "The sign-in link opens in any running Claude. Quit the others first:",
+  "login_once": "**Only once**, to connect this profile to its claude.ai account. After that, it opens directly, even with other Claudes open.",
+  "login_why": "**Technical constraint**: after signing in, the browser returns to Claude through a claude:// link, which the system hands to any open Claude, not necessarily this one.",
+  "login_help": "Quit the other Claudes first:",
   "login_ready": "No other Claude is open. You can continue.",
   "remove_title": "Remove {name}?",
   "remove_delete": "Deleted",
@@ -202,5 +204,13 @@
   "gateway_key_help": "The profile must be stopped. The current key is not shown: type the new one.",
   "error.gateway_url": "The address must start with https:// or http://, without spaces.",
   "error.gateway_token": "The key is empty, or holds spaces or quotes.",
-  "error.not_gateway": "This profile has no gateway: {detail}"
+  "error.not_gateway": "This profile has no gateway: {detail}",
+  "cli_usage": "Usage:\n  claude-profile list\n  claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]\n  claude-profile app <id>\n  claude-profile cli <id> [-- <claude arguments>]\n  claude-profile remove <id>\n\nColors: orange red amber green cyan blue violet pink",
+  "cli_open": "open",
+  "cli_stopped": "stopped",
+  "cli_terminal_only": "terminal only",
+  "cli_delete": "Delete",
+  "cli_trash": "Move to trash",
+  "cli_keep": "Keep",
+  "cli_confirm": "Continue? [y/N]"
 }

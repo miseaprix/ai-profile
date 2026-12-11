@@ -23,7 +23,7 @@ const REPO: &str = "miseaprix/claude-profile";
 
 // ---- Languages ----
 
-fn pick_lang(setting: Option<&str>, system: &[String], available: &[String]) -> String {
+pub(crate) fn pick_lang(setting: Option<&str>, system: &[String], available: &[String]) -> String {
     let wanted = setting.into_iter().chain(system.iter().map(|s| s.split(['-', '_']).next().unwrap_or(s)));
     wanted.into_iter().find(|w| available.iter().any(|a| a == w)).unwrap_or("en").into()
 }
@@ -37,7 +37,7 @@ fn languages(app: &AppHandle) -> HashMap<String, Strings> {
 }
 
 /// `<key>_win` replaces `<key>` on Windows ("this Mac", "menu bar"…), and is dropped elsewhere.
-fn for_this_system(mut s: Strings) -> Strings {
+pub(crate) fn for_this_system(mut s: Strings) -> Strings {
     let own: Vec<(String, String)> = s.iter().filter_map(|(k, v)| Some((k.strip_suffix("_win")?.to_string(), v.clone()))).collect();
     s.retain(|k, _| !k.ends_with("_win"));
     if cfg!(windows) {
@@ -47,12 +47,12 @@ fn for_this_system(mut s: Strings) -> Strings {
 }
 
 #[cfg(target_os = "macos")]
-fn system_languages() -> Vec<String> {
+pub(crate) fn system_languages() -> Vec<String> {
     objc2_foundation::NSLocale::preferredLanguages().iter().map(|l| l.to_string()).collect()
 }
 
 #[cfg(windows)]
-fn system_languages() -> Vec<String> {
+pub(crate) fn system_languages() -> Vec<String> {
     os::user_locale().into_iter().collect()
 }
 

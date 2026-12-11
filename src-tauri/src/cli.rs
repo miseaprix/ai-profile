@@ -1,19 +1,39 @@
 //! `claude-profile list | add | app | cli | remove`
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::manage::{self, GatewayInput, NewProfile};
 use crate::profile::{Color, Kind, Paths, Store};
-use crate::{envfile, launch, procs};
+use crate::{envfile, gui, launch, procs};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-const USAGE: &str = "Usage:
-  claude-profile list
-  claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]
-  claude-profile app <id>
-  claude-profile cli <id> [-- <claude arguments>]
-  claude-profile remove <id>
+/// The interface's translations, built in: the terminal has no access to the app's files.
+/// A new file in ui/i18n needs its line here too (checked by a test).
+const LANGUAGES: &[(&str, &str)] = &[("en", include_str!("../../ui/i18n/en.json")), ("fr", include_str!("../../ui/i18n/fr.json"))];
 
-Colors: orange red amber green cyan blue violet pink";
+type Strings = HashMap<String, String>;
+
+/// The language the interface would use: its setting, else the system's, else English.
+fn strings(paths: &Paths) -> Strings {
+    let setting = Store::load(paths).ok().and_then(|s| s.settings.lang);
+    let codes: Vec<String> = LANGUAGES.iter().map(|(c, _)| c.to_string()).collect();
+    let lang = gui::pick_lang(setting.as_deref(), &gui::system_languages(), &codes);
+    let json = LANGUAGES.iter().find(|(c, _)| *c == lang).map_or(LANGUAGES[0].1, |(_, j)| j);
+    gui::for_this_system(serde_json::from_str(json).unwrap_or_default())
+}
+
+fn t(s: &Strings, key: &str) -> String {
+    s.get(key).cloned().unwrap_or_else(|| key.into())
+}
+
+fn error_text(s: &Strings, e: &Error) -> String {
+    s.get(&format!("error.{}", e.code)).map_or_else(|| e.to_string(), |m| m.replace("{detail}", &e.detail))
+}
+
+/// An error in the user's language, for messages written before a command runs.
+pub fn error_message(e: &Error) -> String {
+    error_text(&strings(&Paths::system()), e)
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Cmd {
@@ -62,30 +82,32 @@ fn parse_add(id: &str, options: &[&str]) -> Option<Cmd> {
 
 /// Runs a command and returns the exit code.
 pub fn run(cmd: std::result::Result<Cmd, ()>) -> i32 {
+    let paths = Paths::system();
+    let s = strings(&paths);
     let Ok(cmd) = cmd else {
-        eprintln!("{USAGE}");
+        eprintln!("{}", t(&s, "cli_usage"));
         return 2;
     };
-    match execute(&Paths::system(), cmd) {
+    match execute(&paths, &s, cmd) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("{}", error_text(&s, &e));
             1
         }
     }
 }
 
-fn execute(paths: &Paths, cmd: Cmd) -> Result<()> {
+fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
     match cmd {
-        Cmd::Help => println!("{USAGE}"),
+        Cmd::Help => println!("{}", t(s, "cli_usage")),
         Cmd::List => {
             let open = procs::list()?;
             for p in Store::load(paths)?.profiles {
-                let state = match (&p.desktop_dir, procs::running(&open, &p, paths)) {
-                    (None, _) => "terminal only",
-                    (_, Some(_)) => "open",
-                    _ => "stopped",
-                };
+                let state = t(s, match (&p.desktop_dir, procs::running(&open, &p, paths)) {
+                    (None, _) => "cli_terminal_only",
+                    (_, Some(_)) => "cli_open",
+                    _ => "cli_stopped",
+                });
                 println!("{:<16} {:<24} {state}", p.id, p.name);
             }
         }
@@ -109,14 +131,14 @@ fn execute(paths: &Paths, cmd: Cmd) -> Result<()> {
             let store = Store::load(paths)?;
             let keep_data = store.get(&id)?.imported;
             let plan = manage::plan_removal(paths, &store, &id, keep_data)?;
-            for (label, dirs) in [("Delete", plan.delete), ("Move to trash", plan.trash), ("Keep", plan.keep)] {
-                dirs.iter().for_each(|d| println!("{label}: {}", d.display()));
+            for (label, dirs) in [("cli_delete", plan.delete), ("cli_trash", plan.trash), ("cli_keep", plan.keep)] {
+                dirs.iter().for_each(|d| println!("{} : {}", t(s, label), d.display()));
             }
-            print!("Continue? [y/N] ");
+            print!("{} ", t(s, "cli_confirm"));
             std::io::Write::flush(&mut std::io::stdout())?;
             let mut answer = String::new();
             std::io::stdin().read_line(&mut answer)?;
-            if answer.trim().eq_ignore_ascii_case("y") {
+            if ["y", "yes", "o", "oui"].contains(&answer.trim().to_lowercase().as_str()) {
                 manage::remove(paths, &id, keep_data)?;
             }
         }
@@ -130,6 +152,17 @@ mod tests {
 
     fn p(s: &str) -> Option<std::result::Result<Cmd, ()>> {
         parse(&s.split_whitespace().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn every_language_is_built_in() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/i18n");
+        let files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(files.len(), LANGUAGES.len());
+        for (code, json) in LANGUAGES {
+            let s: Strings = serde_json::from_str(json).unwrap();
+            assert!(s.contains_key("cli_usage"), "{code}");
+        }
     }
 
     #[test]
