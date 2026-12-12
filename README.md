@@ -42,12 +42,15 @@ For an API gateway, "New profile" → "API gateway" asks for the gateway address
 
 ![A gateway profile in Claude Desktop on Windows](docs/images/windows-gateway.png)
 
+If [Orca](https://orca.dev) is installed (macOS) and starts Claude by default, the "Orca" button opens a separate Orca for the profile, on its Claude Code configuration folder and, for a gateway, on its address and key. On first launch, Orca adds its hooks to the profile's `settings.json`, after saving it to `settings.json.bak`. They do nothing outside Orca.
+
 From the command line, with `/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) or `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows):
 
 ```text
 claude-profile list
 claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]
 claude-profile app <id>
+claude-profile orca <id>
 claude-profile cli <id> [-- claude arguments]
 claude-profile remove <id>
 ```

@@ -40,6 +40,7 @@ pub enum Cmd {
     List,
     Add { id: String, name: String, gateway: Option<PathBuf>, color: Color, badge: Option<PathBuf>, config: Option<String>, copy_from: Option<String> },
     App(String),
+    Orca(String),
     Cli(String, Vec<OsString>),
     Remove(String),
     Help,
@@ -56,6 +57,7 @@ pub fn parse(args: &[OsString]) -> Option<std::result::Result<Cmd, ()>> {
         ["list"] => Ok(Cmd::List),
         ["help" | "-h" | "--help"] => Ok(Cmd::Help),
         ["app", id] => Ok(Cmd::App(id.to_string())),
+        ["orca", id] => Ok(Cmd::Orca(id.to_string())),
         ["remove", id] => Ok(Cmd::Remove(id.to_string())),
         ["cli", id] => Ok(Cmd::Cli(id.to_string(), vec![])),
         ["cli", id, "--", ..] => Ok(Cmd::Cli(id.to_string(), args[3..].to_vec())),
@@ -114,6 +116,7 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         Cmd::App(id) => {
             launch::desktop(paths, &id)?;
         }
+        Cmd::Orca(id) => launch::orca(paths, &id)?,
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
         Cmd::Add { id, name, gateway, color, badge, config, copy_from } => {
             // The file is read once: the app keeps its own copy of the address and key.

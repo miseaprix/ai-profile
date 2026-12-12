@@ -95,11 +95,17 @@ export function gaugesOf(p, compact) {
 export function actionsOf(p, launch) {
   const terminal = el("button", { textContent: t("terminal"), title: t("terminal_for", { name: p.name }) });
   terminal.onclick = () => run(terminal, () => invoke("open_terminal", { id: p.id }));
-  if (!p.desktop_dir) return [terminal];
+  const extra = [];
+  if (p.orca) {
+    const orca = el("button", { textContent: "Orca", title: t("orca_for", { name: p.name }) });
+    orca.onclick = () => run(orca, () => invoke("open_orca", { id: p.id }));
+    extra.push(orca);
+  }
+  if (!p.desktop_dir) return [terminal, ...extra];
   const main = el("button", { className: p.running ? "" : "primary", textContent: t(p.running ? "show" : "launch") });
   main.ariaLabel = `${main.textContent} ${p.name}`;
   main.onclick = () => run(main, () => launch(p), t("launching"));
-  return [terminal, main];
+  return [terminal, ...extra, main];
 }
 
 export async function run(button, action, busy) {

@@ -319,7 +319,7 @@ pub fn plan_removal(paths: &Paths, store: &Store, id: &str, keep_data: bool) -> 
     if p.is_default() {
         return err("default_protected", "");
     }
-    let data: Vec<_> = data_dirs(p).into_iter().filter(|d| d.exists()).collect();
+    let data: Vec<_> = data_dirs(p).into_iter().chain([paths.orca_dir(id)]).filter(|d| d.exists()).collect();
     if !keep_data {
         let mut protected: Vec<PathBuf> = store.profiles.iter().filter(|x| x.id != id).flat_map(data_dirs).collect();
         protected.extend(store.profiles.iter().filter_map(|x| x.env_file.clone()));
@@ -603,7 +603,7 @@ mod tests {
         let p = paths(d.path());
         let id = create(&p, new(None, "Client"), Path::new(EXE)).unwrap();
         #[cfg(not(windows))]
-        let data = [p.app_support.join("Claude-Profile-client"), p.app_support.join("Claude-Profile-client-3p"), p.home.join(".claude-client")];
+        let data = [p.app_support.join("Claude-Profile-client"), p.app_support.join("Claude-Profile-client-3p"), p.home.join(".claude-client"), p.orca_dir("client")];
         #[cfg(windows)]
         let data = [p.home.join(r".claude-profile\client\desktop"), p.home.join(r".claude-profile\client\local"), p.home.join(".claude-client")];
         data.iter().for_each(|x| fs::create_dir_all(x).unwrap());

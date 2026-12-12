@@ -85,6 +85,8 @@ struct View {
     env_budget: Option<f64>,
     /// Shown when the address and key are changed. Never the key.
     gateway_url: Option<String>,
+    /// Orca is installed and starts Claude by default: the profile can open in it.
+    orca: bool,
 }
 
 #[derive(Serialize)]
@@ -118,6 +120,7 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
     }
     let candidates = import::scan(&paths, &store);
     let (now, known) = (now(), app.state::<Usage>().0.lock().unwrap().clone());
+    let orca_installed = cfg!(target_os = "macos") && paths.orca_app.exists();
     let profiles = store.profiles.into_iter().map(|p| View {
         left: p.usage.then(|| known.get(&p.id).cloned().unwrap_or_default().view(now)),
         env_budget: p.env_file.as_deref().and_then(envfile::budget),
@@ -126,6 +129,7 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
         icon: std::fs::read(paths.small_icon(&p.id)).ok().map(|b| data_url(&b)),
         env_warning: p.env_file.as_deref().is_some_and(envfile::readable_by_others),
         first_run: launch::needs_login(&p),
+        orca: orca_installed && launch::orca_uses_claude(&paths, &p.id),
         profile: p,
     });
     Ok(State {
@@ -144,6 +148,11 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
 fn open_desktop(app: AppHandle, paths: P, id: String) -> Result<()> {
     launch::desktop(&paths, &id)?;
     changed(&app)
+}
+
+#[tauri::command(async)]
+fn open_orca(paths: P, id: String) -> Result<()> {
+    launch::orca(&paths, &id)
 }
 
 #[tauri::command(async)]
@@ -731,7 +740,7 @@ pub fn run(hidden: bool) {
         .manage(Usage::default())
         .manage(PendingLogin::default())
         .invoke_handler(tauri::generate_handler![
-            state, open_desktop, open_terminal, create, rename, change_icon, preview_icon, set_gateway, fix_env_permissions, removal_plan, quit_profile,
+            state, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_gateway, fix_env_permissions, removal_plan, quit_profile,
             remove, import_profiles, reveal, pick_folder, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
             login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
             notifications, ask_notifications, notification_settings, test_notification

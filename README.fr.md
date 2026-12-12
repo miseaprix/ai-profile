@@ -42,12 +42,15 @@ Pour une passerelle API, « Nouveau profil » → « Passerelle API » demande l
 
 ![Un profil passerelle dans Claude Desktop sous Windows](docs/images/windows-gateway.png)
 
+Si [Orca](https://orca.dev) est installé (macOS) et démarre Claude par défaut, le bouton « Orca » ouvre un Orca à part pour le profil, sur son dossier de configuration Claude Code et, pour une passerelle, sur son adresse et sa clé. Au premier lancement, Orca ajoute ses hooks au `settings.json` du profil, après l'avoir sauvegardé dans `settings.json.bak`. Ils ne font rien hors d'Orca.
+
 En ligne de commande, avec `/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) ou `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows) :
 
 ```text
 claude-profile list
 claude-profile add <id> [--name <nom>] [--gateway <fichier.env>] [--color <couleur>] [--badge <image>] [--config <dossier>] [--copy-from <id>]
 claude-profile app <id>
+claude-profile orca <id>
 claude-profile cli <id> [-- arguments de claude]
 claude-profile remove <id>
 ```

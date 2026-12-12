@@ -15,6 +15,8 @@ pub struct Paths {
     pub app_support: PathBuf,
     pub applications: PathBuf,
     pub claude_app: PathBuf,
+    /// Orca (orca.dev). Only used on macOS.
+    pub orca_app: PathBuf,
 }
 
 impl Paths {
@@ -25,6 +27,7 @@ impl Paths {
             app_support: dirs::config_dir().expect("no config directory"),
             applications: home.join("Applications"),
             claude_app: "/Applications/Claude.app".into(),
+            orca_app: "/Applications/Orca.app".into(),
             home,
         }
     }
@@ -39,6 +42,7 @@ impl Paths {
         Paths {
             applications: app_support.join(r"Microsoft\Windows\Start Menu\Programs\claude-profile"),
             claude_app: crate::win::claude_dir().unwrap_or_else(|| PathBuf::from(r"C:\Program Files\WindowsApps").join(crate::win::FAMILY)),
+            orca_app: PathBuf::new(),
             app_support,
             home,
         }
@@ -52,6 +56,10 @@ impl Paths {
         } else {
             (self.app_support.join(format!("Claude-Profile-{id}")), config)
         }
+    }
+    /// Data of the profile's own Orca, next to its Claude Desktop data.
+    pub fn orca_dir(&self, id: &str) -> PathBuf {
+        self.app_support.join(format!("Orca-Profile-{id}"))
     }
     pub fn root(&self) -> PathBuf {
         self.app_support.join("claude-profile")
@@ -320,6 +328,7 @@ pub mod testing {
             app_support: dir.join("home/Library/Application Support"),
             applications: dir.join("home/Applications"),
             claude_app: dir.join("Applications/Claude.app"),
+            orca_app: dir.join("Applications/Orca.app"),
         };
         fs::create_dir_all(&p.app_support).unwrap();
         fs::create_dir_all(&p.applications).unwrap();
