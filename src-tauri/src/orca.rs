@@ -1,8 +1,8 @@
 //! One Orca per profile, with the profile's main Claude and Codex configurations.
 use crate::error::{Error, Result, err};
 use crate::launch::{clean_env, create_private_dir, gateway_env, run_open};
-use crate::mac;
-use crate::profile::{Config, DEFAULT, Harness, Paths, Store, write_private};
+use crate::{icon, mac};
+use crate::profile::{Color, Config, DEFAULT, Harness, Paths, Store, write_private};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -24,7 +24,7 @@ pub enum CodexState {
 /// Orca on the profile's main Claude, in an Orca of its own like Claude Desktop.
 /// The default profile opens the user's usual Orca. Orca keeps one instance per data folder,
 /// so starting it again brings the running one to the front.
-fn command(paths: &Paths, s: &Store, profile: &str) -> Result<Command> {
+pub fn command(paths: &Paths, s: &Store, profile: &str) -> Result<Command> {
     let usual = profile == DEFAULT;
     // Started directly rather than through `open`, so the gateway key stays out of arguments.
     let mut c = Command::new(if usual { "/usr/bin/open".into() } else { program(paths) });
@@ -53,7 +53,7 @@ fn program(paths: &Paths) -> PathBuf {
 }
 
 /// Without a Claude configuration, a folder of the profile's own rather than ~/.claude.
-fn claude_dir(paths: &Paths, s: &Store, profile: &str) -> PathBuf {
+pub fn claude_dir(paths: &Paths, s: &Store, profile: &str) -> PathBuf {
     s.main(profile, Harness::Claude).map_or_else(|| paths.tools(profile).join("claude"), |c| c.config_dir.clone())
 }
 
@@ -138,7 +138,52 @@ fn patch(paths: &Paths, s: &Store, profile: &str, settings: &mut Value) -> Optio
         let commands = settings.entry("agentCmdOverrides").or_insert_with(|| json!({}));
         commands.as_object_mut()?.insert("codex".into(), json!(wrapper(paths, profile)));
     }
+    if own_icon(paths, s, profile, settings) {
+        settings.insert("appIcon".into(), "custom".into());
+    }
     Some(())
+}
+
+// ---- Icon: Orca shows its `app-icon/custom.png` in the Dock and Cmd+Tab while it runs ----
+
+/// The colour of the configuration Orca runs.
+pub fn color(s: &Store, profile: &str) -> Option<Color> {
+    s.main(profile, Harness::Claude).or_else(|| s.main(profile, Harness::Codex)).map(|c| c.color)
+}
+
+fn icon_file(paths: &Paths, profile: &str) -> PathBuf {
+    paths.orca_dir(profile).join("app-icon/custom.png")
+}
+
+/// Colour and hash of the icon the app wrote: what tells it from one chosen in Orca.
+fn icon_mark(paths: &Paths, profile: &str) -> Option<(String, String)> {
+    let text = fs::read_to_string(icon_file(paths, profile).with_extension("ai-profile")).ok()?;
+    text.split_once(' ').map(|(color, hash)| (color.into(), hash.into()))
+}
+
+/// The icon is the app's to set: never over one the user chose in Orca, nor after they went back to Orca's own.
+fn own_icon(paths: &Paths, s: &Store, profile: &str, settings: &Map<String, Value>) -> bool {
+    let mark = icon_mark(paths, profile);
+    let ours = match settings.get("appIcon").and_then(Value::as_str) {
+        None | Some("classic") => mark.is_none(),
+        Some("custom") => fs::read(icon_file(paths, profile)).map_or(true, |b| mark.is_some_and(|(_, hash)| hash == sha256(b))),
+        _ => false,
+    };
+    ours && color(s, profile).is_some() && icon::orca_source(paths).exists()
+}
+
+/// Without this file, Orca shows its usual icon.
+fn write_icon(paths: &Paths, s: &Store, profile: &str) -> Result<()> {
+    let file = icon_file(paths, profile);
+    let Some(color) = color(s, profile) else { return Ok(()) };
+    let name = format!("{color:?}").to_lowercase();
+    if file.exists() && icon_mark(paths, profile).is_some_and(|(c, _)| c == name) {
+        return Ok(());
+    }
+    let png = icon::encode(&icon::orca(paths, Some(color))?)?;
+    create_private_dir(file.parent().unwrap_or(&file))?;
+    write_private(&file, &png)?;
+    write_private(&file.with_extension("ai-profile"), format!("{name} {}", sha256(&png)).as_bytes())
 }
 
 /// The profile's own Orca has been opened before.
@@ -154,28 +199,65 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool> {
     }
     let s = Store::load(paths)?;
     let db = database(paths, profile);
-    let done = if db.exists() { update_database(&db, |v| patch(paths, &s, profile, v)) } else { seed(paths, &s, profile)? };
+    let mut icon = false;
+    let change = |v: &mut Value| {
+        icon = v.as_object().is_some_and(|v| own_icon(paths, &s, profile, v));
+        patch(paths, &s, profile, v)
+    };
+    let done = if db.exists() { update_database(&db, change) } else { seed(paths, profile, change)? };
+    if done.is_some() && icon {
+        // Only a look: Orca opens without it.
+        let _ = write_icon(paths, &s, profile);
+    }
     Ok(done.is_some())
 }
 
 /// Before its first launch: Orca takes its settings from this file, then keeps its own database.
-fn seed(paths: &Paths, s: &Store, profile: &str) -> Result<Option<()>> {
+fn seed(paths: &Paths, profile: &str, change: impl FnOnce(&mut Value) -> Option<()>) -> Result<Option<()>> {
     let file = paths.orca_dir(profile).join("orca-data.json");
     let mut data = match fs::read(&file) {
         Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
         Err(_) => json!({"settings": {}}),
     };
-    let Some(()) = data.get_mut("settings").and_then(|v| patch(paths, s, profile, v)) else {
+    let Some(()) = data.get_mut("settings").and_then(change) else {
         return Ok(None);
     };
     create_private_dir(&paths.orca_dir(profile))?;
     write_private(&file, data.to_string().as_bytes()).map(Some)
 }
 
+/// Data of the Orca a profile opens.
+pub fn data_dir(paths: &Paths, profile: &str) -> PathBuf {
+    if profile == DEFAULT { paths.app_support.join("orca") } else { paths.orca_dir(profile) }
+}
+
+/// The settings a profile's Orca opens with, and their file. Reads only: what `configure`
+/// would write first is added to the answer, and `true` says so.
+pub fn settings(paths: &Paths, s: &Store, profile: &str) -> Result<(PathBuf, Option<Value>, bool)> {
+    let db = database_in(&data_dir(paths, profile));
+    let (file, found) = if profile == DEFAULT || db.exists() {
+        (db.clone(), read_settings(&db).map(|r| r.settings))
+    } else {
+        let seed = paths.orca_dir(profile).join("orca-data.json");
+        let saved = fs::read(&seed).ok().map(|b| serde_json::from_slice::<Value>(&b).unwrap_or_default());
+        (seed, saved.map_or(Some(json!({})), |v| v.get("settings").cloned()))
+    };
+    let mut new = found.clone();
+    let closed = profile != DEFAULT && !running(paths, profile)?;
+    if closed && new.as_mut().and_then(|v| patch(paths, s, profile, v)).is_some() && new != found {
+        return Ok((file, new, true));
+    }
+    Ok((file, found, false))
+}
+
 // ---- Orca's settings database. Not a public format: every assumption is checked. ----
 
 fn database(paths: &Paths, profile: &str) -> PathBuf {
-    paths.orca_dir(profile).join("profiles/local-default/profile-state.db")
+    database_in(&paths.orca_dir(profile))
+}
+
+fn database_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("profiles/local-default/profile-state.db")
 }
 
 #[derive(PartialEq)]
@@ -187,7 +269,7 @@ struct Row {
     last: i64,
 }
 
-fn sha256(text: &str) -> String {
+fn sha256(text: impl AsRef<[u8]>) -> String {
     Sha256::digest(text).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -473,6 +555,46 @@ mod tests {
         let before = fs::read(&db).unwrap();
         assert!(configure(&p, "compagnie").unwrap());
         assert_eq!(fs::read(&db).unwrap(), before);
+    }
+
+    #[test]
+    fn each_orca_gets_the_icon_of_its_profile_unless_the_user_chose_one() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let mut s = store(&p);
+        let id = &s.profiles.last().unwrap().id.clone();
+        add(&p, &mut s, Harness::Claude, id);
+        let logo = d.path().join("logo.png");
+        image::RgbaImage::from_pixel(1024, 1024, image::Rgba([0, 0, 0, 255])).save(&logo).unwrap();
+        fs::create_dir_all(icon::orca_source(&p).parent().unwrap()).unwrap();
+        icon::to_icns(&logo, &icon::orca_source(&p)).unwrap();
+        let file = icon_file(&p, id);
+        let pixel = || *icon::load(&file).unwrap().get_pixel(500, 500);
+        let run = |icon: Option<&str>| {
+            let db = base(&p, &icon.map_or(json!({}), |i| json!({"appIcon": i})).to_string());
+            // The view announces what the opening does.
+            let seen = settings(&p, &Store::load(&p).unwrap(), id).unwrap().1.unwrap();
+            assert!(configure(&p, id).unwrap());
+            let new = read_settings(&db).unwrap().settings;
+            assert_eq!(seen, new);
+            new["appIcon"].as_str().unwrap().to_string()
+        };
+        // Before its first launch.
+        assert!(configure(&p, id).unwrap());
+        assert!(fs::read_to_string(p.orca_dir(id).join("orca-data.json")).unwrap().contains(r#""appIcon":"custom""#));
+        let violet = pixel();
+        assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 2);
+        // An Orca already in use, then another colour.
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+        assert_eq!((run(Some("classic")).as_str(), pixel()), ("custom", violet));
+        Store::update(&p, |s| { s.get_mut(id)?.color = Color::Green; Ok(()) }).unwrap();
+        assert_eq!(run(Some("custom")), "custom");
+        assert_ne!(pixel(), violet);
+        // Back to Orca's own icon, another of its icons, then an image of the user's.
+        assert_eq!([run(Some("classic")), run(Some("blue"))], ["classic", "blue"]);
+        fs::write(&file, "mine").unwrap();
+        assert_eq!((run(Some("custom")).as_str(), fs::read_to_string(&file).unwrap().as_str()), ("custom", "mine"));
+        assert!(!configure(&p, DEFAULT).unwrap() && !p.orca_dir(DEFAULT).exists());
     }
 
     #[test]

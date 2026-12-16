@@ -118,6 +118,11 @@ pub fn run_open(mut c: Command) -> Result<()> {
     if out.status.success() { Ok(()) } else { err("open_failed", String::from_utf8_lossy(&out.stderr).trim()) }
 }
 
+/// The Claude a configuration opens, whether or not its copy exists yet.
+pub fn claude_app(paths: &Paths, p: &Config) -> std::path::PathBuf {
+    if p.is_default() { paths.claude_app.clone() } else { mac::copy_path(paths, p) }
+}
+
 fn claude_for(paths: &Paths, p: &Config) -> Result<std::path::PathBuf> {
     if p.is_default() {
         if !paths.claude_app.exists() {
@@ -215,6 +220,16 @@ fn close_strays(paths: &Paths, store: &Store, id: &str) -> Result<()> {
     if wait_until(20, |procs| mine(procs).is_empty())? { Ok(()) } else { err("stray_stuck", id) }
 }
 
+/// The harness as it runs in a terminal, key included.
+pub fn ready_command(paths: &Paths, p: &Config, args: &[OsString]) -> Result<Command> {
+    let mut c = cli_command(p, gateway_env(paths, p)?.as_ref(), args);
+    // Started by an app, PATH lacks the folders the harness and its runtime are in.
+    if let Some(path) = fetch::search_path(&paths.home) {
+        c.env("PATH", path);
+    }
+    Ok(c)
+}
+
 /// Replaces this process with the configuration's harness. Only returns on failure.
 pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
     let run = || -> Result<Command> {
@@ -228,14 +243,9 @@ pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
                 Ok(p.clone())
             })?,
         };
-        let env = gateway_env(paths, &p)?;
+        let c = ready_command(paths, &p, args)?;
         if !p.is_default() {
             create_private_dir(&p.config_dir)?;
-        }
-        let mut c = cli_command(&p, env.as_ref(), args);
-        // Started by an app, PATH lacks the folders the harness and its runtime are in.
-        if let Some(path) = fetch::search_path(&paths.home) {
-            c.env("PATH", path);
         }
         Ok(c)
     };

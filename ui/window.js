@@ -322,6 +322,49 @@ function orcaDialog(profile, manual = false) {
   };
 }
 
+// ---- What the launches use ----
+
+const quoted = (a) => (/^[\w@%+=:,./~•-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
+
+function launchView(l) {
+  const title = el("h3", { textContent: t(`view_${l.kind}`) });
+  if (l.problem) return [title, el("p", { className: "error", textContent: t("view_problem", { error: errorText(l.problem) }) })];
+  return [
+    title,
+    el("h4", { textContent: t("view_command") }),
+    el("pre", { textContent: l.command.map(quoted).join(" ") }),
+    el("h4", { textContent: t(l.env.length ? "view_env" : "view_env_none") }),
+    l.env.length ? el("pre", { textContent: l.env.map(([k, v]) => `${k}=${v}`).join("\n") }) : null,
+    el("small", { textContent: [l.removed.length && t("view_removed", { names: l.removed.join(", ") }), t("view_inherited")].filter(Boolean).join(" ") }),
+  ];
+}
+
+function fileView(f) {
+  const notes = [f.part && t("view_part", { part: f.part }), f.state !== "ok" && t(`view_${f.state}`)].filter(Boolean).join(", ");
+  const name = [el("code", { textContent: f.path }), notes && el("small", { textContent: notes })].filter(Boolean);
+  return f.text ? el("details", {}, el("summary", {}, ...name), el("pre", { textContent: f.text })) : el("p", {}, ...name);
+}
+
+function sectionView(s, i) {
+  const kind = { claude: "Claude", codex: "Codex", orca: "Orca" }[s.kind];
+  return el("details", { className: "group", open: i === 0 },
+    el("summary", { textContent: s.name === kind ? kind : `${kind} · ${s.name}` }),
+    s.usual ? el("p", { className: "quiet", textContent: t("view_usual") }) : null,
+    ...s.launches.flatMap(launchView),
+    el("h3", { textContent: t("view_places") }),
+    el("dl", {}, ...s.places.flatMap((p) => [el("dt", { textContent: t(`view_${p.kind}`) }), el("dd", { textContent: p.exists ? p.path : `${p.path} (${t("view_missing")})` })])),
+    el("h3", { textContent: t("view_files") }),
+    ...s.files.map(fileView),
+  );
+}
+
+async function viewDialog(p) {
+  const sections = await invoke("launch_config", { id: p.id });
+  $("#d-view h2").textContent = t("view_title", { name: p.name });
+  $("#view").replaceChildren(...sections.map(sectionView));
+  ask("#d-view", () => {});
+}
+
 // `whole`: a profile with all its configurations, rather than one of them.
 function removeDialog(p, whole = false) {
   const dialog = $("#d-remove");
@@ -381,6 +424,7 @@ function profileMenu(p) {
   const own = p.id !== "default";
   return [
     ["rename", () => nameDialog(t("rename"), t("save"), p.name, (name) => invoke("rename_profile", { id: p.id, name }))],
+    ["view_config", () => viewDialog(p)],
     p.secrets.length > 0 && ["change_key", () => keyDialog(p)],
     own && p.orca && ["orca_codex", () => orcaDialog(p)],
     own && ["remove", () => removeDialog(p, true)],
@@ -424,28 +468,44 @@ function moreButton(name, list) {
   return more;
 }
 
-function card(c, several) {
-  const about = [c.harness === "codex" ? "Codex" : "Claude", t(c.kind), several && c.main && t("main")].filter(Boolean).join(" · ");
-  const node = el("article", { className: "card" },
+// `orca`: the profile's button, on the configuration its Orca uses.
+function harness(c, p, orca) {
+  const kind = c.harness === "codex" ? "Codex" : "Claude";
+  // The card already says the profile's name.
+  const named = c.name !== p.name;
+  const title = named ? c.name : kind;
+  const several = p.id !== "default" && p.configs.filter((x) => x.harness === c.harness).length > 1;
+  const about = [title !== kind && kind, t(c.kind), several && c.main && t("main")].filter(Boolean).join(" · ");
+  const actions = actionsOf(c, launch);
+  if (orca) actions.splice(-1, 0, orca);
+  const node = el("article", { className: "harness" },
     iconOf(c),
-    el("div", { className: "who" }, el("h3", { textContent: c.name, title: c.name }), el("p", { textContent: about }), stateOf(c)),
-    moreButton(c.name, () => configMenu(c)),
+    el("div", { className: "who" }, el("h3", { textContent: title, title: c.name }), el("p", { textContent: about }), stateOf(c)),
+    moreButton(named ? c.name : `${c.name} ${kind}`, () => configMenu(c)),
     gaugesOf(c),
-    el("footer", {}, ...actionsOf(c, launch)),
+    el("footer", {}, ...actions),
   );
   node.dataset.color = c.color;
   node.classList.toggle("running", c.running);
   return node;
 }
 
-function section(p) {
-  const add = el("button", { textContent: t("config_add"), ariaLabel: `${t("config_add")} : ${p.name}` });
+function card(p) {
+  const add = el("button", { className: "more", textContent: "+", title: t("config_add"), ariaLabel: `${t("config_add")} : ${p.name}` });
   add.onclick = () => configDialog(p);
-  const several = (c) => p.id !== "default" && p.configs.filter((x) => x.harness === c.harness).length > 1;
-  return el("section", { className: "profile", ariaLabel: p.name },
-    el("header", {}, el("h2", { textContent: p.name, title: p.name }), orcaButton(p, openOrca), add, moreButton(p.name, () => profileMenu(p))),
-    p.configs.length ? el("div", { className: "cards" }, ...p.configs.map((c) => card(c, several(c)))) : el("p", { className: "quiet", textContent: t("profile_empty") }),
+  const orca = orcaButton(p, openOrca);
+  const host = p.configs.find((c) => c.main && c.harness === "claude") ?? p.configs[0];
+  const node = el("section", { className: "card", ariaLabel: p.name },
+    el("header", {}, el("h2", { textContent: p.name, title: p.name }), add, moreButton(p.name, () => profileMenu(p))),
+    ...p.configs.map((c) => harness(c, p, c === host && orca)),
+    ...(host ? [] : [el("p", { className: "quiet", textContent: t("profile_empty") }), el("footer", {}, orca)]),
   );
+  // As tall as its harnesses: shorter cards fill the column next to it.
+  node.style.gridRow = `span ${p.configs.length || 1}`;
+  const open = p.configs.find((c) => c.running);
+  if (open) node.dataset.color = open.color;
+  node.classList.toggle("open", !!open);
+  return node;
 }
 
 // Programs to install, each with its official page.
@@ -465,7 +525,7 @@ $("#import").onclick = importDialog;
 
 start((s) => {
   state = s;
-  $("#profiles").replaceChildren(...s.profiles.map(section));
+  $("#profiles").replaceChildren(...s.profiles.map(card));
   $("#empty").hidden = s.profiles.length > 1;
   $("#import").hidden = !s.candidates.length;
   drawMissing(s.missing);

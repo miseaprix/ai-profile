@@ -1,8 +1,8 @@
 //! Builds profile icons from the Claude icon installed on this machine.
 use crate::error::{Error, Result, err};
-use crate::profile::{Color, Paths};
+use crate::profile::{Color, Paths, write_private};
 use image::{Rgba, RgbaImage, imageops};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const SIZE: u32 = 1024;
 const BADGE: u32 = 360;
@@ -31,6 +31,43 @@ fn with_hue(p: &Rgba<u8>, hue: f32) -> Rgba<u8> {
         (max - (max - min) * k.min(4. - k).clamp(0., 1.)).round() as u8
     };
     Rgba([channel(5.), channel(3.), channel(1.), p[3]])
+}
+
+/// Orca's logo is white on black: white stays, black takes the colour Claude's icon gets.
+fn tint(base: &RgbaImage, color: Color) -> RgbaImage {
+    let orange = Rgba([0xd9, 0x77, 0x57, 255]);
+    let dark = hue(color).map_or(orange, |h| with_hue(&orange, h));
+    let mut out = base.clone();
+    for p in out.pixels_mut() {
+        let light = p[0].max(p[1]).max(p[2]) as f32 / 255.;
+        for i in 0..3 {
+            p[i] = (dark[i] as f32 + (255. - dark[i] as f32) * light).round() as u8;
+        }
+    }
+    out
+}
+
+pub fn orca_source(paths: &Paths) -> PathBuf {
+    paths.orca_app.join("Contents/Resources/icon.icns")
+}
+
+/// Orca's icon in a profile's colour. None: as installed.
+pub fn orca(paths: &Paths, color: Option<Color>) -> Result<RgbaImage> {
+    let base = read_icns(&orca_source(paths))?;
+    Ok(color.map_or_else(|| base.clone(), |c| tint(&base, c)))
+}
+
+/// Same, sized for the interface. Kept until Orca changes.
+pub fn small_orca(paths: &Paths, color: Option<Color>) -> Option<Vec<u8>> {
+    let time = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+    let source = time(&orca_source(paths))?;
+    let name = color.map_or("usual".into(), |c| format!("{c:?}").to_lowercase());
+    let file = paths.root().join("icons/orca").join(format!("{name}.png"));
+    if time(&file).is_none_or(|t| t < source) {
+        std::fs::create_dir_all(file.parent()?).ok()?;
+        write_private(&file, &encode(&small(&orca(paths, color).ok()?)).ok()?).ok()?;
+    }
+    std::fs::read(file).ok()
 }
 
 /// With a badge, the original icon gets a white disc holding it; without, the icon is recoloured.
@@ -134,6 +171,16 @@ mod tests {
     }
 
     #[test]
+    fn orca_logo_takes_the_colour_of_claude() {
+        let logo = RgbaImage::from_fn(2, 1, |x, _| if x == 0 { Rgba([0, 0, 0, 255]) } else { WHITE });
+        for color in [Color::Orange, Color::Violet] {
+            let claude = compose(&base(), color, None);
+            let orca = tint(&logo, color);
+            assert_eq!((orca.get_pixel(0, 0), orca.get_pixel(1, 0)), (claude.get_pixel(200, 200), &WHITE));
+        }
+    }
+
+    #[test]
     fn badge_is_added_on_the_original_icon() {
         let red = RgbaImage::from_pixel(64, 64, Rgba([255, 0, 0, 255]));
         let b = compose(&base(), Color::Violet, Some(&red));
@@ -169,10 +216,12 @@ mod preview {
     #[ignore]
     fn sheet() {
         let base = claude_icon(&Paths::system()).unwrap();
-        let mut s = RgbaImage::from_pixel(8 * 220, 220, Rgba([13, 20, 38, 255]));
+        let mut s = RgbaImage::from_pixel(8 * 220, 440, Rgba([13, 20, 38, 255]));
         for (i, c) in [Color::Orange, Color::Red, Color::Amber, Color::Green, Color::Cyan, Color::Blue, Color::Violet, Color::Pink].into_iter().enumerate() {
             let icon = imageops::resize(&compose(&base, c, None), 200, 200, imageops::FilterType::Lanczos3);
             imageops::overlay(&mut s, &icon, i as i64 * 220 + 10, 10);
+            let icon = imageops::resize(&orca(&Paths::system(), Some(c)).unwrap(), 200, 200, imageops::FilterType::Lanczos3);
+            imageops::overlay(&mut s, &icon, i as i64 * 220 + 10, 230);
         }
         s.save(std::env::var("SHEET").unwrap()).unwrap();
     }

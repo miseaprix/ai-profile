@@ -4,7 +4,7 @@ use crate::manage::{self, NewConfig, Removal, SecretChoice};
 use crate::orca::{self, CodexState};
 use crate::profile::{Color, Config, DEFAULT, Harness, Kind, Paths, Profile, Settings, Store};
 use crate::usage::{self, Fetched, Latest};
-use crate::{fetch, icon, import, launch, mac, notify, procs};
+use crate::{fetch, icon, import, inspect, launch, mac, notify, procs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -73,6 +73,8 @@ struct ProfileView {
     configs: Vec<View>,
     /// None: Orca is not installed.
     orca: Option<CodexState>,
+    /// What its Orca looks like in the Dock.
+    orca_icon: Option<String>,
     /// This profile's Orca has been opened before.
     orca_opened: bool,
     /// Command to give Orca by hand when the app cannot set it.
@@ -105,6 +107,7 @@ fn profile_views(paths: &Paths, store: &Store, open: &[procs::Proc], known: &Has
     let profile = |p: &Profile| ProfileView {
         configs: store.configs.iter().filter(|c| c.profile == p.id).map(view).collect(),
         orca: paths.orca_app.exists().then(|| orca::codex_state(paths, store, &p.id)),
+        orca_icon: icon::small_orca(paths, orca::color(store, &p.id).filter(|_| p.id != DEFAULT)).map(|b| data_url(&b)),
         orca_opened: p.id == DEFAULT || orca::opened(paths, &p.id),
         codex_command: orca::wrapper(paths, &p.id),
         profile: p.clone(),
@@ -177,6 +180,12 @@ fn open_orca(app: AppHandle, paths: P, id: String) -> Result<CodexState> {
 fn set_orca_hooks(app: AppHandle, paths: P, id: String, on: bool) -> Result<()> {
     orca::set_hooks(&paths, &id, on)?;
     changed(&app)
+}
+
+/// What each launch of a profile uses, keys hidden.
+#[tauri::command(async)]
+fn launch_config(paths: P, id: String) -> Result<Vec<inspect::Section>> {
+    inspect::view(&paths, &id)
 }
 
 #[tauri::command(async)]
@@ -766,7 +775,7 @@ pub fn run(hidden: bool) {
         .manage(PendingLogin::default())
         .invoke_handler(tauri::generate_handler![
             state, create_profile, rename_profile, profile_removal_plan, remove_profile, import_profiles, gateway_models, set_connection, set_main,
-            set_orca_hooks, open_install, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_secret, removal_plan, quit_profile,
+            set_orca_hooks, launch_config, open_install, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_secret, removal_plan, quit_profile,
             remove, reveal, pick_folder, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
             login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
             notifications, ask_notifications, notification_settings, test_notification

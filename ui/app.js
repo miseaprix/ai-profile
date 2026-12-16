@@ -91,13 +91,13 @@ export function gaugesOf(p, compact) {
   return box;
 }
 
-// Launch and terminal buttons. `launch` lets the window guide a first sign-in.
-export function actionsOf(p, launch) {
+// Terminal and Claude Desktop buttons. `launch` lets the window guide a first sign-in.
+export function actionsOf(p, launch, compact) {
   const terminal = el("button", { className: p.desktop_dir ? "" : "primary", textContent: t("terminal"), title: t("terminal_for", { name: p.name }) });
   terminal.onclick = () => run(terminal, () => invoke("open_terminal", { id: p.id }));
   if (!p.desktop_dir) return [terminal];
-  const main = el("button", { className: p.running ? "" : "primary", textContent: t(p.running ? "show" : "launch") });
-  main.ariaLabel = `${main.textContent} ${p.name}`;
+  const main = el("button", { className: p.running ? "" : "primary", textContent: !p.running ? "Claude" : t(compact ? "show" : "show_claude"), title: t("desktop_for", { name: p.name }) });
+  main.ariaLabel = `${main.textContent} : ${p.name}`;
   main.onclick = () => run(main, () => launch(p), t("launching"));
   return [terminal, main];
 }
@@ -105,13 +105,13 @@ export function actionsOf(p, launch) {
 // One Orca per profile. Null when Orca is not installed.
 export function orcaButton(profile, open) {
   if (!profile.orca) return null;
-  const b = el("button", { textContent: "Orca", title: t("orca_for", { name: profile.name }) });
+  const b = el("button", { className: "orca", title: t("orca_for", { name: profile.name }) }, profile.orca_icon && el("img", { src: profile.orca_icon, alt: "" }), "Orca");
   b.onclick = () => run(b, () => open(profile));
   return b;
 }
 
 export async function run(button, action, busy) {
-  const text = button.textContent;
+  const content = [...button.childNodes];
   button.disabled = true;
   if (busy) button.textContent = busy;
   notice();
@@ -121,7 +121,7 @@ export async function run(button, action, busy) {
     notice(errorText(e));
   } finally {
     button.disabled = false;
-    button.textContent = text;
+    button.replaceChildren(...content);
   }
 }
 

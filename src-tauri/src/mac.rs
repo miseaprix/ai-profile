@@ -34,6 +34,11 @@ pub fn current_copy(paths: &Paths, id: &str) -> Option<PathBuf> {
     apps_in(&paths.apps(id)).into_iter().next()
 }
 
+/// Where `ensure_copy` puts the profile's copy of Claude.
+pub fn copy_path(paths: &Paths, p: &Config) -> PathBuf {
+    paths.apps(&p.id).join(format!("Claude {}.app", p.name))
+}
+
 /// Returns the profile's copy of Claude, created, refreshed or renamed if needed,
 /// and whether it had to keep the original icon. The profile must not be running.
 pub fn ensure_copy(paths: &Paths, p: &Config) -> Result<(PathBuf, bool)> {
@@ -41,7 +46,7 @@ pub fn ensure_copy(paths: &Paths, p: &Config) -> Result<(PathBuf, bool)> {
         return err("claude_missing", paths.claude_app.display());
     };
     let dir = paths.apps(&p.id);
-    let app = dir.join(format!("Claude {}.app", p.name));
+    let app = copy_path(paths, p);
     let current = current_copy(paths, &p.id);
     if let Some(current) = &current
         && !needs_refresh(version(current).as_deref(), &source)
