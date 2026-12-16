@@ -108,7 +108,14 @@ Les dossiers racines restent de simples dossiers : un outil comme chezmoi peut l
 
 ## Hors périmètre de la première version
 
-Windows et Linux, l'installation des harnais, les harnais autres que Claude et Codex, et le trousseau macOS pour les secrets.
+L'installation des harnais, les harnais autres que Claude et Codex, et le trousseau macOS pour les secrets.
+
+## Systèmes
+
+AI Profile vise macOS, Windows et Linux, dans cet ordre. La première version est pour macOS. Les profils, les clés, les dossiers `~/.ai-profile/<profil>/` et l'interface sont communs.
+
+- **Windows** : terminal, raccourcis, protection des clés et Claude Desktop sur le modèle de claude-profile ; script Codex propre à Windows ; Orca à essayer.
+- **Linux** : Claude Code et Codex en terminal d'abord, puis Orca, à essayer. Claude Desktop seulement s'il existe une version officielle.
 
 ## Vérifications
 
