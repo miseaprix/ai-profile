@@ -40,6 +40,8 @@ Au premier lancement, macOS demande aussi si ai-profile peut envoyer des notific
 3. Sur la carte du profil : **Claude** ouvre Claude Desktop (**Afficher Claude** s'il est déjà ouvert), **Orca** ouvre l'Orca du profil, **Terminal** ouvre Claude Code ou Codex sur le dossier de la configuration.
 4. **+** ajoute une configuration : un autre harnais, ou le même avec d'autres réglages.
 
+**⋯ › Voir la configuration** montre ce que chaque ouverture du profil utilise, pour Claude, Orca et Codex : commande, dossiers, variables et fichiers de réglages. Les clés sont cachées, et rien n'est lancé ni modifié.
+
 L'icône de la barre des menus donne les mêmes boutons. Chaque Claude est aussi dans Spotlight, sous « Claude <Nom> ».
 
 Les harnais qui manquent sur ton Mac sont signalés en bas de la fenêtre, avec leur page d'installation.

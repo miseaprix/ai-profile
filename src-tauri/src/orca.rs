@@ -24,7 +24,7 @@ pub enum CodexState {
 /// Orca on the profile's main Claude, in an Orca of its own like Claude Desktop.
 /// The default profile opens the user's usual Orca. Orca keeps one instance per data folder,
 /// so starting it again brings the running one to the front.
-fn command(paths: &Paths, s: &Store, profile: &str) -> Result<Command> {
+pub fn command(paths: &Paths, s: &Store, profile: &str) -> Result<Command> {
     let usual = profile == DEFAULT;
     // Started directly rather than through `open`, so the gateway key stays out of arguments.
     let mut c = Command::new(if usual { "/usr/bin/open".into() } else { program(paths) });
@@ -53,7 +53,7 @@ fn program(paths: &Paths) -> PathBuf {
 }
 
 /// Without a Claude configuration, a folder of the profile's own rather than ~/.claude.
-fn claude_dir(paths: &Paths, s: &Store, profile: &str) -> PathBuf {
+pub fn claude_dir(paths: &Paths, s: &Store, profile: &str) -> PathBuf {
     s.main(profile, Harness::Claude).map_or_else(|| paths.tools(profile).join("claude"), |c| c.config_dir.clone())
 }
 
@@ -172,10 +172,38 @@ fn seed(paths: &Paths, s: &Store, profile: &str) -> Result<Option<()>> {
     write_private(&file, data.to_string().as_bytes()).map(Some)
 }
 
+/// Data of the Orca a profile opens.
+pub fn data_dir(paths: &Paths, profile: &str) -> PathBuf {
+    if profile == DEFAULT { paths.app_support.join("orca") } else { paths.orca_dir(profile) }
+}
+
+/// The settings a profile's Orca opens with, and their file. Reads only: what `configure`
+/// would write first is added to the answer, and `true` says so.
+pub fn settings(paths: &Paths, s: &Store, profile: &str) -> Result<(PathBuf, Option<Value>, bool)> {
+    let db = database_in(&data_dir(paths, profile));
+    let (file, found) = if profile == DEFAULT || db.exists() {
+        (db.clone(), read_settings(&db).map(|r| r.settings))
+    } else {
+        let seed = paths.orca_dir(profile).join("orca-data.json");
+        let saved = fs::read(&seed).ok().map(|b| serde_json::from_slice::<Value>(&b).unwrap_or_default());
+        (seed, saved.map_or(Some(json!({})), |v| v.get("settings").cloned()))
+    };
+    let mut new = found.clone();
+    let closed = profile != DEFAULT && !running(paths, profile)?;
+    if closed && new.as_mut().and_then(|v| patch(paths, s, profile, v)).is_some() && new != found {
+        return Ok((file, new, true));
+    }
+    Ok((file, found, false))
+}
+
 // ---- Orca's settings database. Not a public format: every assumption is checked. ----
 
 fn database(paths: &Paths, profile: &str) -> PathBuf {
-    paths.orca_dir(profile).join("profiles/local-default/profile-state.db")
+    database_in(&paths.orca_dir(profile))
+}
+
+fn database_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("profiles/local-default/profile-state.db")
 }
 
 #[derive(PartialEq)]

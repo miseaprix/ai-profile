@@ -322,6 +322,49 @@ function orcaDialog(profile, manual = false) {
   };
 }
 
+// ---- What the launches use ----
+
+const quoted = (a) => (/^[\w@%+=:,./~•-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
+
+function launchView(l) {
+  const title = el("h3", { textContent: t(`view_${l.kind}`) });
+  if (l.problem) return [title, el("p", { className: "error", textContent: t("view_problem", { error: errorText(l.problem) }) })];
+  return [
+    title,
+    el("h4", { textContent: t("view_command") }),
+    el("pre", { textContent: l.command.map(quoted).join(" ") }),
+    el("h4", { textContent: t(l.env.length ? "view_env" : "view_env_none") }),
+    l.env.length ? el("pre", { textContent: l.env.map(([k, v]) => `${k}=${v}`).join("\n") }) : null,
+    el("small", { textContent: [l.removed.length && t("view_removed", { names: l.removed.join(", ") }), t("view_inherited")].filter(Boolean).join(" ") }),
+  ];
+}
+
+function fileView(f) {
+  const notes = [f.part && t("view_part", { part: f.part }), f.state !== "ok" && t(`view_${f.state}`)].filter(Boolean).join(", ");
+  const name = [el("code", { textContent: f.path }), notes && el("small", { textContent: notes })].filter(Boolean);
+  return f.text ? el("details", {}, el("summary", {}, ...name), el("pre", { textContent: f.text })) : el("p", {}, ...name);
+}
+
+function sectionView(s, i) {
+  const kind = { claude: "Claude", codex: "Codex", orca: "Orca" }[s.kind];
+  return el("details", { className: "group", open: i === 0 },
+    el("summary", { textContent: s.name === kind ? kind : `${kind} · ${s.name}` }),
+    s.usual ? el("p", { className: "quiet", textContent: t("view_usual") }) : null,
+    ...s.launches.flatMap(launchView),
+    el("h3", { textContent: t("view_places") }),
+    el("dl", {}, ...s.places.flatMap((p) => [el("dt", { textContent: t(`view_${p.kind}`) }), el("dd", { textContent: p.exists ? p.path : `${p.path} (${t("view_missing")})` })])),
+    el("h3", { textContent: t("view_files") }),
+    ...s.files.map(fileView),
+  );
+}
+
+async function viewDialog(p) {
+  const sections = await invoke("launch_config", { id: p.id });
+  $("#d-view h2").textContent = t("view_title", { name: p.name });
+  $("#view").replaceChildren(...sections.map(sectionView));
+  ask("#d-view", () => {});
+}
+
 // `whole`: a profile with all its configurations, rather than one of them.
 function removeDialog(p, whole = false) {
   const dialog = $("#d-remove");
@@ -381,6 +424,7 @@ function profileMenu(p) {
   const own = p.id !== "default";
   return [
     ["rename", () => nameDialog(t("rename"), t("save"), p.name, (name) => invoke("rename_profile", { id: p.id, name }))],
+    ["view_config", () => viewDialog(p)],
     p.secrets.length > 0 && ["change_key", () => keyDialog(p)],
     own && p.orca && ["orca_codex", () => orcaDialog(p)],
     own && ["remove", () => removeDialog(p, true)],

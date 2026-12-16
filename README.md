@@ -40,6 +40,8 @@ On first launch, macOS also asks whether ai-profile may send notifications: allo
 3. On the profile's card: **Claude** opens Claude Desktop (**Show Claude** when it is already open), **Orca** opens the profile's Orca, **Terminal** opens Claude Code or Codex on the configuration's folder.
 4. **+** adds a configuration: another harness, or the same one with other settings.
 
+**⋯ › View configuration** shows what each launch of the profile uses, for Claude, Orca and Codex: command, folders, variables and settings files. Keys are hidden, and nothing is started or changed.
+
 The menu bar icon gives the same buttons. Each Claude is also in Spotlight, as "Claude <Name>".
 
 Harnesses missing from your Mac are listed at the bottom of the window, with their installation page.

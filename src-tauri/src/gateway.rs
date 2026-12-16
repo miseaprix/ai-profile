@@ -48,6 +48,25 @@ pub fn configured(desktop_dir: &Path) -> Result<bool> {
     Ok(applied(&dir_3p(desktop_dir).join("configLibrary"))?.1.is_some())
 }
 
+/// The list of settings, and the applied ones.
+pub fn files(desktop_dir: &Path) -> Vec<PathBuf> {
+    let lib = dir_3p(desktop_dir).join("configLibrary");
+    let config = applied(&lib).ok().and_then(|(_, config)| config);
+    std::iter::once(lib.join("_meta.json")).chain(config).collect()
+}
+
+/// What `ensure` writes.
+pub fn settings(env: &GatewayEnv) -> Value {
+    json!({
+        "inferenceProvider": "gateway",
+        "inferenceGatewayBaseUrl": env.base_url,
+        "inferenceGatewayApiKey": env.token,
+        "inferenceCredentialKind": "static",
+        // The copy is refreshed from Claude.app instead: a self-update can reopen it on the default profile.
+        "disableAutoUpdates": true,
+    })
+}
+
 /// Writes the settings unless some are already applied. Returns whether it wrote.
 pub fn ensure(desktop_dir: &Path, env: &GatewayEnv) -> Result<bool> {
     let dir = dir_3p(desktop_dir);
@@ -61,15 +80,7 @@ pub fn ensure(desktop_dir: &Path, env: &GatewayEnv) -> Result<bool> {
         make_private(d)?;
     }
     let id = uuid::Uuid::new_v4().to_string();
-    let settings = json!({
-        "inferenceProvider": "gateway",
-        "inferenceGatewayBaseUrl": env.base_url,
-        "inferenceGatewayApiKey": env.token,
-        "inferenceCredentialKind": "static",
-        // The copy is refreshed from Claude.app instead: a self-update can reopen it on the default profile.
-        "disableAutoUpdates": true,
-    });
-    write_json(&lib.join(format!("{id}.json")), &settings)?;
+    write_json(&lib.join(format!("{id}.json")), &settings(env))?;
     let mut entries = meta["entries"].as_array().cloned().unwrap_or_default();
     entries.push(json!({ "id": id, "name": "Default" }));
     meta["appliedId"] = json!(id);

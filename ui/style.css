@@ -164,6 +164,18 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .check { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; }
 .check > span { margin: 0 !important; }
 .check small { grid-column: 2; margin-block-start: 2px; }
+/* What the launches use */
+dialog.wide { inline-size: min(760px, calc(100vw - 32px)); }
+#view summary { cursor: pointer; overflow-wrap: anywhere; }
+#view .group { padding-block: 12px; margin-block-end: 10px; background: var(--night); }
+#view .group > summary { font: 600 15px "Space Grotesk", system-ui, sans-serif; }
+#view h3 { margin-block: 18px 6px; font-size: 14px; }
+#view h4 { margin-block: 8px 4px; font-weight: 500; color: var(--quiet); }
+#view pre, #view code { font: 11.5px/1.5 "JetBrains Mono", monospace; overflow-wrap: anywhere; user-select: text; }
+#view pre { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); white-space: pre-wrap; }
+#view .group > p, #view .group > details { margin-block-start: 8px; }
+#view details details > pre { margin-block-start: 6px; }
+#view summary small, #view p small { display: inline; margin-inline-start: 8px; }
 #candidates { display: grid; gap: 12px; }
 .icon-edit { display: flex; gap: 16px; align-items: flex-start; }
 .icon-edit > div { min-inline-size: 0; }
