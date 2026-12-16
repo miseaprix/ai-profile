@@ -1,7 +1,7 @@
 //! Finds what the earlier setup scripts created, and adds it without moving anything.
 use crate::error::{Result, err};
 use crate::profile::{Color, IconStyle, Kind, Paths, Profile, Store};
-use crate::{manage, os};
+use crate::{manage, mac};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,13 +60,8 @@ pub fn scan(paths: &Paths, store: &Store) -> Vec<Candidate> {
 }
 
 /// Icons of the earlier macOS scripts.
-#[cfg(target_os = "macos")]
 fn read_icon(f: &Path) -> Option<image::RgbaImage> {
     crate::icon::read_icns(f).ok()
-}
-#[cfg(windows)]
-fn read_icon(_: &Path) -> Option<image::RgbaImage> {
-    None
 }
 
 pub fn import(paths: &Paths, ids: &[String], exe: &Path) -> Result<()> {
@@ -82,21 +77,20 @@ pub fn import(paths: &Paths, ids: &[String], exe: &Path) -> Result<()> {
                 None => manage::write_icon(paths, &c.profile, None)?,
             }
             if c.profile.desktop_dir.is_some() {
-                os::write_launcher(paths, &c.profile, exe)?;
+                mac::write_launcher(paths, &c.profile, exe)?;
             }
         }
         Ok(())
     })
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::icon;
     use crate::profile::testing::*;
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn finds_and_imports_without_touching_sources() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
@@ -127,13 +121,13 @@ mod tests {
         );
         assert_eq!(found[0].profile.env_file, Some(p.home.join(".claude-entreprise.env")));
 
-        import(&p, &["entreprise".into()], Path::new("/x/claude-profile")).unwrap();
+        import(&p, &["entreprise".into()], Path::new("/x/ai-profile")).unwrap();
         let s = Store::load(&p).unwrap();
         assert!(s.get("entreprise").unwrap().imported);
         assert_eq!(icon::load(&p.icon("entreprise")).unwrap().get_pixel(200, 200)[2], 250);
         assert_eq!(fs::read_dir(p.app_support.join("Claude-Gateway")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(p.app_support.join("Claude-Gateway-3p")).unwrap().count(), 0);
-        assert!(res.join("entreprise.icns").exists() && os::launcher_path(&p, "Entreprise").exists());
+        assert!(res.join("entreprise.icns").exists() && mac::launcher_path(&p, "Entreprise").exists());
         assert_eq!(scan(&p, &s).len(), 3);
         assert_eq!(import(&p, &["nope".into()], Path::new("/x")).unwrap_err().code, "not_found");
     }

@@ -1,4 +1,4 @@
-//! `claude-profile list | add | app | cli | remove`
+//! `ai-profile list | add | app | cli | remove`
 use crate::error::{Error, Result};
 use crate::manage::{self, GatewayInput, NewProfile};
 use crate::profile::{Color, Kind, Paths, Store};
@@ -19,7 +19,7 @@ fn strings(paths: &Paths) -> Strings {
     let codes: Vec<String> = LANGUAGES.iter().map(|(c, _)| c.to_string()).collect();
     let lang = gui::pick_lang(setting.as_deref(), &gui::system_languages(), &codes);
     let json = LANGUAGES.iter().find(|(c, _)| *c == lang).map_or(LANGUAGES[0].1, |(_, j)| j);
-    gui::for_this_system(serde_json::from_str(json).unwrap_or_default())
+    serde_json::from_str(json).unwrap_or_default()
 }
 
 fn t(s: &Strings, key: &str) -> String {

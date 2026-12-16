@@ -7,35 +7,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The sibling folder Claude uses in gateway mode.
-#[cfg(not(windows))]
 pub fn dir_3p(desktop_dir: &Path) -> PathBuf {
     let mut s = desktop_dir.as_os_str().to_owned();
     s.push("-3p");
     s.into()
 }
 
-/// On Windows, Claude reads `%LOCALAPPDATA%\Claude-3p` whatever `--user-data-dir` says,
-/// so each gateway profile runs with its own LOCALAPPDATA, next to its desktop folder.
-#[cfg(windows)]
-pub fn dir_3p(desktop_dir: &Path) -> PathBuf {
-    local_dir(desktop_dir).join("Claude-3p")
-}
-
-/// LOCALAPPDATA of a gateway profile on Windows.
-pub fn local_dir(desktop_dir: &Path) -> PathBuf {
-    desktop_dir.parent().unwrap_or(desktop_dir).join("local")
-}
-
-#[cfg(unix)]
 fn make_private(dir: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     Ok(fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?)
-}
-
-/// Inside the user's profile, already private.
-#[cfg(windows)]
-fn make_private(_: &Path) -> Result<()> {
-    Ok(())
 }
 
 /// Reads `_meta.json` and the path of the applied settings, if any.
@@ -122,14 +102,8 @@ mod tests {
     fn env(token: &str) -> GatewayEnv {
         GatewayEnv { base_url: "https://gw.test".into(), token: token.into(), model: None }
     }
-    #[cfg(unix)]
     fn mode(p: &Path) -> u32 {
         std::os::unix::fs::PermissionsExt::mode(&fs::metadata(p).unwrap().permissions()) & 0o777
-    }
-    /// Windows keeps privacy through the folder's permissions.
-    #[cfg(windows)]
-    fn mode(p: &Path) -> u32 {
-        if p.is_dir() { 0o700 } else { 0o600 }
     }
     fn json(p: &Path) -> Value {
         serde_json::from_slice(&fs::read(p).unwrap()).unwrap()
@@ -141,10 +115,7 @@ mod tests {
         let dir = d.path().join("Claude-X");
         assert!(ensure(&dir, &env("k1")).unwrap());
         let lib = dir_3p(&dir).join("configLibrary");
-        #[cfg(not(windows))]
         assert_eq!(lib, d.path().join("Claude-X-3p/configLibrary"));
-        #[cfg(windows)]
-        assert_eq!(lib, d.path().join(r"local\Claude-3p\configLibrary"));
         let meta = json(&lib.join("_meta.json"));
         let id = meta["appliedId"].as_str().unwrap();
         assert_eq!(meta, json!({"appliedId": id, "entries": [{"id": id, "name": "Default"}]}));

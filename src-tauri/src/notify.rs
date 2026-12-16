@@ -1,13 +1,12 @@
-//! Notifications. On macOS through the current notification system: it asks the user once,
+//! Notifications, through the current notification system: it asks the user once,
 //! and lists the app in System Settings. The plugin's older one does neither, and macOS
 //! files its notifications away without ever showing them.
 use tauri::AppHandle;
 
 // `access()`: "allowed", "denied", "ask" (never asked), or "none" where there is
-// nothing to set (Windows, or no app bundle).
+// nothing to set (no app bundle).
 pub use imp::{access, ask, open_settings, send, setup};
 
-#[cfg(target_os = "macos")]
 mod imp {
     use super::AppHandle;
     use block2::RcBlock;
@@ -86,7 +85,7 @@ mod imp {
     pub fn send(_: &AppHandle, body: &str) {
         let Some(c) = center() else { return };
         let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str("claude-profile"));
+        content.setTitle(&NSString::from_str("ai-profile"));
         content.setBody(&NSString::from_str(body));
         let id = NSString::from_str(&uuid::Uuid::new_v4().to_string());
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
@@ -97,22 +96,4 @@ mod imp {
         let url = format!("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={app_id}");
         let _ = std::process::Command::new("/usr/bin/open").arg(url).status();
     }
-}
-
-#[cfg(windows)]
-mod imp {
-    use super::AppHandle;
-    use tauri_plugin_notification::NotificationExt;
-
-    pub fn setup() {}
-    pub fn access() -> &'static str {
-        "none"
-    }
-    pub fn ask() -> &'static str {
-        "none"
-    }
-    pub fn send(app: &AppHandle, body: &str) {
-        let _ = app.notification().builder().title("claude-profile").body(body).show();
-    }
-    pub fn open_settings(_: &str) {}
 }

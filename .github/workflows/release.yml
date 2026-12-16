@@ -1,18 +1,14 @@
-# Every push of code on main publishes a version: the one in tauri.conf.json if it is
-# newer than the last tag (raise it there for a minor or major version), otherwise the
-# last tag plus one patch. Pushes that only touch the docs publish nothing.
+# Started by hand. Publishes the version of tauri.conf.json if it is newer than the last
+# tag, otherwise the last tag plus one patch.
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
-# One release at a time: two close pushes would pick the same number.
+# One release at a time: two close runs would pick the same number.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -42,15 +38,7 @@ jobs:
 
   build:
     needs: version
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: macos-latest
-            args: --bundles dmg
-          - os: windows-latest
-            args: --bundles nsis
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     env:
       VERSION: ${{ needs.version.outputs.number }}
     steps:
@@ -68,7 +56,6 @@ jobs:
           workspaces: src-tauri
       # Set for this build only: the repository keeps the number it has.
       - name: Set the version
-        shell: bash
         run: |
           node -e 'const fs = require("fs"), f = "src-tauri/tauri.conf.json", j = JSON.parse(fs.readFileSync(f)); j.version = process.argv[1]; fs.writeFileSync(f, JSON.stringify(j, null, 2))' "$VERSION"
           sed -i.bak "0,/^version = .*/s//version = \"$VERSION\"/" src-tauri/Cargo.toml
@@ -79,13 +66,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v${{ env.VERSION }}
-          releaseName: claude-profile v${{ env.VERSION }}
-          releaseBody: See the README for installation. The installers are not signed.
+          releaseName: ai-profile v${{ env.VERSION }}
+          releaseBody: See the README for installation. The app is not signed.
           releaseCommitish: ${{ github.sha }}
           releaseDraft: true
-          args: ${{ matrix.args }}
+          args: --bundles dmg
 
-  # Published once both installers are attached, so it never shows half empty.
+  # Published once the app is attached, so it never shows half empty.
   publish:
     needs: [version, build]
     runs-on: ubuntu-latest

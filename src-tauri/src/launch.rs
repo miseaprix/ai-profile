@@ -2,7 +2,7 @@
 use crate::envfile::{GatewayEnv, read_gateway_env};
 use crate::error::{Error, Result, err};
 use crate::profile::{DEFAULT, Kind, Paths, Profile, Store};
-use crate::{gateway, os, procs};
+use crate::{gateway, mac, procs};
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
@@ -41,7 +41,6 @@ fn assignment(key: &str, value: &Path) -> OsString {
 }
 
 /// `new: false` shows the instance already running from `app`, and reopens its window if closed.
-#[cfg(target_os = "macos")]
 pub fn desktop_command(p: &Profile, app: &Path, new: bool) -> Command {
     let mut c = Command::new("/usr/bin/open");
     clean_env(&mut c);
@@ -59,30 +58,6 @@ pub fn desktop_command(p: &Profile, app: &Path, new: bool) -> Command {
         }
     }
     c
-}
-
-/// Windows: the same command opens or shows the profile, since a second Claude on the same
-/// folder hands over to the first one and quits. The default profile opens as from the Start menu.
-#[cfg(windows)]
-pub fn desktop_command(p: &Profile, exe: &Path, _new: bool) -> Command {
-    match &p.desktop_dir {
-        Some(dir) if !p.is_default() => {
-            let mut c = Command::new(exe);
-            clean_env(&mut c);
-            c.env("CLAUDE_CONFIG_DIR", &p.config_dir);
-            if p.kind == Kind::Gateway {
-                c.env("LOCALAPPDATA", gateway::local_dir(dir));
-            }
-            c.arg(assignment("--user-data-dir", dir));
-            c
-        }
-        _ => {
-            let mut c = Command::new("explorer.exe");
-            clean_env(&mut c);
-            c.arg(os::DEFAULT_TARGET);
-            c
-        }
-    }
 }
 
 pub fn cli_command(p: &Profile, env: Option<&GatewayEnv>, args: &[OsString]) -> Command {
@@ -114,16 +89,9 @@ pub fn gateway_env(p: &Profile) -> Result<Option<GatewayEnv>> {
     }
 }
 
-#[cfg(unix)]
 pub fn create_private_dir(dir: &Path) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     Ok(fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?)
-}
-
-/// In the user's profile, private by default.
-#[cfg(windows)]
-pub fn create_private_dir(dir: &Path) -> Result<()> {
-    Ok(fs::create_dir_all(dir)?)
 }
 
 fn wait_until(seconds: u64, done: impl Fn(&[procs::Proc]) -> bool) -> Result<bool> {
@@ -139,31 +107,11 @@ fn wait_until(seconds: u64, done: impl Fn(&[procs::Proc]) -> bool) -> Result<boo
     }
 }
 
-#[cfg(target_os = "macos")]
 fn run_open(mut c: Command) -> Result<()> {
     let out = c.output()?;
     if out.status.success() { Ok(()) } else { err("open_failed", String::from_utf8_lossy(&out.stderr).trim()) }
 }
 
-/// Starts Claude on its own: it outlives this app and owns no console.
-#[cfg(windows)]
-fn run_open(mut c: Command) -> Result<()> {
-    use std::os::windows::process::CommandExt;
-    use std::process::Stdio;
-    const DETACHED_PROCESS: u32 = 0x8;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-    os::allow_foreground();
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-    c.spawn().map(drop).or_else(|e| err("open_failed", e))
-}
-
-/// Windows: Claude.exe, looked up again each time because its folder changes with updates.
-#[cfg(windows)]
-fn claude_for(_: &Paths, _: &Profile) -> Result<std::path::PathBuf> {
-    os::claude_exe()
-}
-
-#[cfg(target_os = "macos")]
 fn claude_for(paths: &Paths, p: &Profile) -> Result<std::path::PathBuf> {
     if p.is_default() {
         if !paths.claude_app.exists() {
@@ -175,8 +123,8 @@ fn claude_for(paths: &Paths, p: &Profile) -> Result<std::path::PathBuf> {
     }
 }
 
-/// Seconds a new instance has to show up. A first gateway start on Windows is slow.
-const OPEN_WAIT: u64 = if cfg!(windows) { 30 } else { 10 };
+/// Seconds a new instance has to show up.
+const OPEN_WAIT: u64 = 10;
 
 /// Opens the profile in Claude Desktop, or brings it to the front.
 /// Claude does not prevent two instances on the same data folder, so one opening runs
@@ -192,8 +140,7 @@ pub fn desktop(paths: &Paths, id: &str) -> Result<Opened> {
     close_strays(paths, &store, id)?;
     let procs = procs::list()?;
     if let Some(x) = procs::running(&procs, p, paths) {
-        let app = if cfg!(windows) { claude_for(paths, p)? } else { x.app.clone() };
-        run_open(desktop_command(p, &app, false))?;
+        run_open(desktop_command(p, &x.app, false))?;
         return Ok(Opened::Activated);
     }
     if !p.is_default() {
@@ -223,7 +170,6 @@ pub fn desktop(paths: &Paths, id: &str) -> Result<Opened> {
 /// Orca on the profile's Claude Code folder, in an Orca of its own like Claude Desktop.
 /// The default profile opens the user's usual Orca. Orca keeps one instance per data folder,
 /// so starting it again brings the running one to the front.
-#[cfg(target_os = "macos")]
 pub fn orca_command(paths: &Paths, p: &Profile, env: Option<&GatewayEnv>) -> Command {
     // Started directly rather than through `open`, so the gateway key stays out of arguments.
     let mut c = Command::new(if p.is_default() { "/usr/bin/open".into() } else { paths.orca_app.join("Contents/MacOS/Orca") });
@@ -251,14 +197,12 @@ pub fn orca_command(paths: &Paths, p: &Profile, env: Option<&GatewayEnv>) -> Com
 /// first agent found, Claude when installed. The profile's own Orca decides once opened,
 /// the user's usual Orca before that. Read from Orca's own files, which are not a public
 /// format: when they cannot be read, the answer is yes, so an Orca update cannot hide it.
-#[cfg(target_os = "macos")]
 pub fn orca_uses_claude(paths: &Paths, id: &str) -> bool {
     let own = paths.orca_dir(id);
     let data = if id != DEFAULT && own.exists() { own } else { paths.app_support.join("Orca") };
     orca_default_agent(&data).is_none_or(|a| ["claude", "claude-agent-teams"].contains(&a.as_str()))
 }
 
-#[cfg(target_os = "macos")]
 fn orca_default_agent(data: &Path) -> Option<String> {
     let db = data.join("profiles/local-default/profile-state.db");
     if !db.exists() {
@@ -279,12 +223,6 @@ fn orca_default_agent(data: &Path) -> Option<String> {
     (!agent.is_empty()).then_some(agent)
 }
 
-#[cfg(windows)]
-pub fn orca_uses_claude(_: &Paths, _: &str) -> bool {
-    false
-}
-
-#[cfg(target_os = "macos")]
 pub fn orca(paths: &Paths, id: &str) -> Result<()> {
     if !paths.orca_app.exists() {
         return err("orca_missing", paths.orca_app.display());
@@ -305,13 +243,7 @@ pub fn orca(paths: &Paths, id: &str) -> Result<()> {
     c.spawn().map(drop).or_else(|e| err("open_failed", e))
 }
 
-#[cfg(windows)]
-pub fn orca(paths: &Paths, _: &str) -> Result<()> {
-    err("orca_missing", paths.orca_app.display())
-}
-
-/// Quits a profile's Claude. On Windows, closing its window leaves it in the tray, where
-/// nothing tells it apart from the others. Never the default profile: that one is the user's.
+/// Quits a profile's Claude. Never the default profile: that one is the user's.
 pub fn quit(paths: &Paths, id: &str) -> Result<()> {
     let store = Store::load(paths)?;
     let p = store.get(id)?;
@@ -322,7 +254,7 @@ pub fn quit(paths: &Paths, id: &str) -> Result<()> {
     let Some(x) = procs::running(&procs::list()?, p, paths).cloned() else {
         return Ok(());
     };
-    os::terminate(x.pid);
+    mac::terminate(x.pid);
     if wait_until(15, |procs| procs::running(procs, p, paths).is_none())? { Ok(()) } else { err("running", &p.name) }
 }
 
@@ -348,7 +280,7 @@ fn close_strays(paths: &Paths, store: &Store, id: &str) -> Result<()> {
         return Ok(());
     }
     pids.into_iter().for_each(|pid| {
-        os::terminate(pid);
+        mac::terminate(pid);
     });
     if wait_until(20, |procs| mine(procs).is_empty())? { Ok(()) } else { err("stray_stuck", id) }
 }
@@ -374,7 +306,6 @@ pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
     }
 }
 
-#[cfg(unix)]
 fn run_cli(mut c: Command) -> Error {
     match std::os::unix::process::CommandExt::exec(&mut c) {
         e if e.kind() == std::io::ErrorKind::NotFound => Error::new("claude_not_found", ""),
@@ -382,19 +313,6 @@ fn run_cli(mut c: Command) -> Error {
     }
 }
 
-/// Windows cannot replace a process: claude runs as a child and its exit code is passed on.
-/// Ctrl+C is left to claude, which uses it to interrupt, instead of ending this process.
-#[cfg(windows)]
-fn run_cli(mut c: Command) -> Error {
-    os::ignore_ctrl_c();
-    match c.status() {
-        Ok(s) => std::process::exit(s.code().unwrap_or(1)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Error::new("claude_not_found", ""),
-        Err(e) => e.into(),
-    }
-}
-
-#[cfg(target_os = "macos")]
 fn terminal_script(p: &Profile, exe: &Path, claude_args: &[&str]) -> String {
     use crate::mac;
     let cd = p.last_dir.as_ref().filter(|d| d.is_dir()).map(|d| format!("cd {}\n", mac::sh(&d.to_string_lossy())));
@@ -403,37 +321,7 @@ fn terminal_script(p: &Profile, exe: &Path, claude_args: &[&str]) -> String {
     format!("#!/bin/bash\n{}exec {} cli {}{args}\n", cd.unwrap_or_default(), mac::sh(&exe.to_string_lossy()), p.id)
 }
 
-/// Claude Code itself in a console window of its own, which Windows 11 shows in its default
-/// terminal. The variables reach it directly: Windows Terminal started by name would not pass them on.
-#[cfg(windows)]
-fn terminal_command(p: &Profile, claude: &Path, env: Option<&GatewayEnv>, claude_args: &[&str]) -> Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NEW_CONSOLE: u32 = 0x10;
-    let args: Vec<OsString> = claude_args.iter().map(OsString::from).collect();
-    let mut c = claude_command(claude, p, env, &args);
-    c.creation_flags(CREATE_NEW_CONSOLE);
-    if let Some(d) = p.last_dir.as_ref().filter(|d| d.is_dir()) {
-        c.current_dir(d);
-    }
-    c
-}
-
-#[cfg(windows)]
-pub fn terminal(paths: &Paths, id: &str, claude_args: &[&str]) -> Result<()> {
-    let store = Store::load(paths)?;
-    let p = store.get(id)?;
-    let env = gateway_env(p)?; // report a bad .env here rather than in a closing window
-    let Some(claude) = crate::fetch::find_claude(&paths.home, &std::env::var_os("PATH").unwrap_or_default()) else {
-        return err("claude_not_found", "");
-    };
-    if !p.is_default() {
-        create_private_dir(&p.config_dir)?;
-    }
-    terminal_command(p, &claude, env.as_ref(), claude_args).spawn().map(drop).or_else(|e| err("open_failed", e))
-}
-
-/// Opens a terminal window that runs `claude-profile cli <id>`. `claude_args` are plain words.
-#[cfg(target_os = "macos")]
+/// Opens a terminal window that runs `ai-profile cli <id>`. `claude_args` are plain words.
 pub fn terminal(paths: &Paths, id: &str, claude_args: &[&str]) -> Result<()> {
     let store = Store::load(paths)?;
     let p = store.get(id)?;
@@ -483,11 +371,7 @@ mod tests {
         for id in ["a", "b"] {
             s.insert(profile(&p, id, id)).unwrap();
         }
-        #[cfg(not(windows))]
         let stray = |pid, id| procs::Proc { pid, app: p.apps(id).join("Claude X.app"), ..Default::default() };
-        // Windows: on the profile's folder, without its CLAUDE_CONFIG_DIR.
-        #[cfg(windows)]
-        let stray = |pid, id: &str| procs::Proc { pid, data_dir: s.get(id).unwrap().desktop_dir.clone(), env_known: true, ..Default::default() };
         let open = [stray(1, "a"), stray(2, "b")];
         assert_eq!(strays_for(&open, &s, &p, "a"), [1]);
         assert_eq!(strays_for(&open, &s, &p, "default"), [1, 2]);
@@ -512,37 +396,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
-    fn windows_commands() {
-        let d = tempfile::tempdir().unwrap();
-        let p = paths(d.path());
-        let s = Store::load(&p).unwrap();
-        let exe = Path::new(r"C:\Claude\app\Claude.exe");
-        let c = desktop_command(s.get("default").unwrap(), exe, true);
-        assert_eq!(args(&c), ["explorer.exe", r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"]);
-
-        let mut x = profile(&p, "entreprise", "Entreprise");
-        let data = format!("--user-data-dir={}", x.desktop_dir.as_ref().unwrap().display());
-        let c = desktop_command(&x, exe, true);
-        assert_eq!(args(&c), [r"C:\Claude\app\Claude.exe", &data]);
-        assert_eq!(set(&c), [("CLAUDE_CONFIG_DIR".to_string(), x.config_dir.display().to_string())]);
-        x.kind = Kind::Gateway;
-        let mut e = set(&desktop_command(&x, exe, false));
-        e.sort();
-        let local = gateway::local_dir(x.desktop_dir.as_ref().unwrap());
-        assert_eq!(e[1], ("LOCALAPPDATA".to_string(), local.display().to_string()));
-
-        // Terminal: Claude Code from the last folder, the key in its variables only.
-        x.last_dir = Some(d.path().into());
-        let env = GatewayEnv { base_url: "https://gw".into(), token: "SECRET".into(), model: None };
-        let c = terminal_command(&x, Path::new(r"C:\bin\claude.exe"), Some(&env), &["auth", "login"]);
-        assert_eq!(args(&c), [r"C:\bin\claude.exe", "auth", "login"]);
-        assert_eq!(c.get_current_dir(), Some(d.path()));
-        assert!(set(&c).contains(&("ANTHROPIC_AUTH_TOKEN".into(), "SECRET".into())));
-    }
-
-    #[test]
-    #[cfg(target_os = "macos")]
     fn desktop_commands() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
@@ -564,7 +417,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn orca_commands() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
@@ -585,7 +437,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn orca_is_offered_when_its_agent_is_claude() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
@@ -639,7 +490,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn terminal_script_is_quoted() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("l'été $(touch X)");

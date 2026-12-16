@@ -15,12 +15,11 @@ pub struct Paths {
     pub app_support: PathBuf,
     pub applications: PathBuf,
     pub claude_app: PathBuf,
-    /// Orca (orca.dev). Only used on macOS.
+    /// Orca (orca.dev).
     pub orca_app: PathBuf,
 }
 
 impl Paths {
-    #[cfg(target_os = "macos")]
     pub fn system() -> Self {
         let home = dirs::home_dir().expect("no home directory");
         Paths {
@@ -32,37 +31,16 @@ impl Paths {
         }
     }
 
-    /// `app_support` is %APPDATA%: only the app's own files go there, never a profile's,
-    /// because Windows redirects what packaged Claude writes under AppData.
-    /// `claude_app` is the package folder found at start; launching looks it up again.
-    #[cfg(windows)]
-    pub fn system() -> Self {
-        let home = dirs::home_dir().expect("no home directory");
-        let app_support = dirs::config_dir().expect("no config directory");
-        Paths {
-            applications: app_support.join(r"Microsoft\Windows\Start Menu\Programs\claude-profile"),
-            claude_app: crate::win::claude_dir().unwrap_or_else(|| PathBuf::from(r"C:\Program Files\WindowsApps").join(crate::win::FAMILY)),
-            orca_app: PathBuf::new(),
-            app_support,
-            home,
-        }
-    }
-
-    /// Folder of a new profile's data. On Windows, outside AppData (see `system`).
+    /// Claude Desktop and Claude Code folders of a new profile.
     pub fn profile_dirs(&self, id: &str) -> (PathBuf, PathBuf) {
-        let config = self.home.join(format!(".claude-{id}"));
-        if cfg!(windows) {
-            (self.home.join(".claude-profile").join(id).join("desktop"), config)
-        } else {
-            (self.app_support.join(format!("Claude-Profile-{id}")), config)
-        }
+        (self.app_support.join(format!("Claude-Profile-{id}")), self.home.join(format!(".claude-{id}")))
     }
     /// Data of the profile's own Orca, next to its Claude Desktop data.
     pub fn orca_dir(&self, id: &str) -> PathBuf {
         self.app_support.join(format!("Orca-Profile-{id}"))
     }
     pub fn root(&self) -> PathBuf {
-        self.app_support.join("claude-profile")
+        self.app_support.join("ai-profile")
     }
     /// Folder that holds the profile's copy of Claude (.noindex hides it from Spotlight).
     pub fn apps(&self, id: &str) -> PathBuf {
@@ -293,12 +271,9 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('-') && id.bytes().all(ok)
 }
 
-/// Opens a new file that only its owner can read. On Windows, the folders used are in the
-/// user's profile, whose permissions already keep other users out.
+/// Opens a new file that only its owner can read.
 pub fn private_options() -> fs::OpenOptions {
-    #[allow(unused_mut)]
     let mut o = fs::OpenOptions::new();
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     o
 }
@@ -422,7 +397,6 @@ mod tests {
         s.insert(profile(&p, "client-1", "Client Été")).unwrap();
         s.save(&p).unwrap();
         assert_eq!(Store::load(&p).unwrap(), s);
-        #[cfg(unix)]
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(p.store()).unwrap().permissions()) & 0o777, 0o600);
         assert_eq!(s.get("client-1").unwrap().name, "Client Été");
         assert_eq!(s.get("x").unwrap_err().code, "not_found");

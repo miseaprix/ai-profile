@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const LAUNCHER_ID: &str = "local.claude-profile.launcher.";
+const LAUNCHER_ID: &str = "local.ai-profile.launcher.";
 
 pub fn version(app: &Path) -> Option<String> {
     plist_value(app, "CFBundleShortVersionString")
@@ -121,7 +121,7 @@ pub fn launcher_is_current(paths: &Paths, p: &Profile, exe: &Path) -> bool {
     fs::read_to_string(script).is_ok_and(|s| s.contains(&format!("({} app {} ", sh(&exe.to_string_lossy()), p.id)))
 }
 
-/// Small app found by Spotlight as "Claude <Name>". It runs `claude-profile app <id>`.
+/// Small app found by Spotlight as "Claude <Name>". It runs `ai-profile app <id>`.
 pub fn write_launcher(paths: &Paths, p: &Profile, exe: &Path) -> Result<()> {
     let app = launcher_path(paths, &p.name);
     let own = launchers(paths, &p.id);
@@ -156,7 +156,7 @@ pub fn write_launcher(paths: &Paths, p: &Profile, exe: &Path) -> Result<()> {
         icon::to_icns(&paths.icon(&p.id), &contents.join("Resources/icon.icns"))?;
     }
     let script = format!(
-        "#!/bin/bash\nout=$({exe} app {id} 2>&1) || /usr/bin/osascript -e 'on run argv' -e 'display alert \"claude-profile\" message (item 1 of argv)' -e 'end run' -- \"$out\"\n",
+        "#!/bin/bash\nout=$({exe} app {id} 2>&1) || /usr/bin/osascript -e 'on run argv' -e 'display alert \"ai-profile\" message (item 1 of argv)' -e 'end run' -- \"$out\"\n",
         exe = sh(&exe.to_string_lossy()),
         id = p.id
     );
@@ -240,7 +240,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let x = profile(&p, "rd", "R&D \"x\" <1>");
-        write_launcher(&p, &x, Path::new("/tmp/it's here/claude-profile")).unwrap();
+        write_launcher(&p, &x, Path::new("/tmp/it's here/ai-profile")).unwrap();
         let app = p.applications.join("Claude R&D \"x\" <1>.app");
         let ok = |c: &mut Command| assert!(c.output().unwrap().status.success());
         ok(Command::new("plutil").arg("-lint").arg(app.join("Contents/Info.plist")));
@@ -262,7 +262,7 @@ mod tests {
     fn launcher_never_replaces_another_app_and_follows_renames() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        let exe = Path::new("/x/claude-profile");
+        let exe = Path::new("/x/ai-profile");
         let foreign = p.applications.join("Claude Mine.app/Contents");
         fs::create_dir_all(&foreign).unwrap();
         fs::write(foreign.join("Info.plist"), "other").unwrap();

@@ -70,16 +70,9 @@ pub fn budget(path: &Path) -> Option<f64> {
     keys.filter(|k| k.ends_with("_BUDGET") && !["#", "THINKING", "TOKEN"].iter().any(|x| k.contains(x))).find_map(|k| value(&text, k)?.parse().ok().filter(|b: &f64| b.is_finite() && *b > 0.))
 }
 
-#[cfg(unix)]
 pub fn readable_by_others(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o077 != 0)
-}
-
-/// Files in the user's profile are private by default on Windows.
-#[cfg(windows)]
-pub fn readable_by_others(_: &Path) -> bool {
-    false
 }
 
 #[cfg(test)]
@@ -157,7 +150,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
     fn permissions() {
         use std::os::unix::fs::PermissionsExt;
         let f = tempfile::NamedTempFile::new().unwrap();

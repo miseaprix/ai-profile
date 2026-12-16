@@ -4,7 +4,7 @@ use crate::import::{self, Candidate};
 use crate::manage::{self, NewProfile, Removal};
 use crate::profile::{Color, DEFAULT, Kind, Paths, Profile, Settings, Store};
 use crate::usage::{self, Fetched, Latest};
-use crate::{envfile, fetch, icon, launch, notify, os, procs};
+use crate::{envfile, fetch, icon, launch, notify, mac, procs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ use tauri_plugin_autostart::ManagerExt;
 type Strings = HashMap<String, String>;
 
 const PANEL_WIDTH: f64 = 340.;
-const REPO: &str = "miseaprix/claude-profile";
+const REPO: &str = "miseaprix/ai-profile";
 
 // ---- Languages ----
 
@@ -33,27 +33,11 @@ fn languages(app: &AppHandle) -> HashMap<String, Strings> {
     let assets = app.asset_resolver();
     let names: Vec<String> = assets.iter().map(|(name, _)| name.trim_start_matches('/').to_string()).collect();
     let code = |n: &str| Some(n.strip_prefix("i18n/")?.strip_suffix(".json")?.to_string());
-    names.iter().filter_map(|n| Some((code(n)?, for_this_system(serde_json::from_slice(&assets.get(n.clone())?.bytes).ok()?)))).collect()
+    names.iter().filter_map(|n| Some((code(n)?, serde_json::from_slice(&assets.get(n.clone())?.bytes).ok()?))).collect()
 }
 
-/// `<key>_win` replaces `<key>` on Windows ("this Mac", "menu bar"…), and is dropped elsewhere.
-pub(crate) fn for_this_system(mut s: Strings) -> Strings {
-    let own: Vec<(String, String)> = s.iter().filter_map(|(k, v)| Some((k.strip_suffix("_win")?.to_string(), v.clone()))).collect();
-    s.retain(|k, _| !k.ends_with("_win"));
-    if cfg!(windows) {
-        s.extend(own);
-    }
-    s
-}
-
-#[cfg(target_os = "macos")]
 pub(crate) fn system_languages() -> Vec<String> {
     objc2_foundation::NSLocale::preferredLanguages().iter().map(|l| l.to_string()).collect()
-}
-
-#[cfg(windows)]
-pub(crate) fn system_languages() -> Vec<String> {
-    os::user_locale().into_iter().collect()
 }
 
 fn current_lang(app: &AppHandle, all: &HashMap<String, Strings>) -> String {
@@ -120,7 +104,7 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
     }
     let candidates = import::scan(&paths, &store);
     let (now, known) = (now(), app.state::<Usage>().0.lock().unwrap().clone());
-    let orca_installed = cfg!(target_os = "macos") && paths.orca_app.exists();
+    let orca_installed = paths.orca_app.exists();
     let profiles = store.profiles.into_iter().map(|p| View {
         left: p.usage.then(|| known.get(&p.id).cloned().unwrap_or_default().view(now)),
         env_budget: p.env_file.as_deref().and_then(envfile::budget),
@@ -138,8 +122,7 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
         candidates,
         claude_installed: paths.claude_app.exists(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        // Windows opens its default terminal: nothing to choose.
-        terminals: if cfg!(windows) { vec![] } else { ["iTerm"].into_iter().filter(|t| Path::new(&format!("/Applications/{t}.app")).exists()).collect() },
+        terminals: ["iTerm"].into_iter().filter(|t| Path::new(&format!("/Applications/{t}.app")).exists()).collect(),
         login: if window.label() == "main" { app.state::<PendingLogin>().0.lock().unwrap().take() } else { None },
     })
 }
@@ -199,10 +182,7 @@ fn is_project_page(url: &str) -> bool {
 #[tauri::command(async)]
 fn open_page(url: String) -> Result<()> {
     if is_project_page(&url) {
-        #[cfg(target_os = "macos")]
         std::process::Command::new("/usr/bin/open").arg(url).status()?;
-        #[cfg(windows)]
-        os::open_url(&url);
     }
     Ok(())
 }
@@ -240,13 +220,10 @@ fn set_gateway(app: AppHandle, paths: P, id: String, base_url: String, token: St
 
 #[tauri::command(async)]
 fn fix_env_permissions(app: AppHandle, paths: P, id: String) -> Result<()> {
-    #[cfg(unix)]
     if let Some(f) = &Store::load(&paths)?.get(&id)?.env_file {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o600))?;
     }
-    #[cfg(windows)]
-    let _ = (&paths, id);
     changed(&app)
 }
 
@@ -286,14 +263,8 @@ fn reveal(paths: P, id: String) -> Result<()> {
     let store = Store::load(&paths)?;
     let p = store.get(&id)?;
     let dirs = p.desktop_dir.iter().chain([&p.config_dir]).filter(|d| d.exists());
-    #[cfg(target_os = "macos")]
     std::process::Command::new("/usr/bin/open").arg("-R").args(dirs).status()?;
     // One Explorer window per folder, each selected in its parent.
-    #[cfg(windows)]
-    for d in dirs {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", d.display())).spawn()?;
-    }
     Ok(())
 }
 
@@ -340,7 +311,6 @@ fn i18n(app: AppHandle) -> I18n {
     I18n { version: app.package_info().version.to_string(), strings: all.remove(&lang).unwrap_or_default(), lang, available }
 }
 
-// Async: on Windows, a window built from a synchronous command stays blank and frozen.
 #[tauri::command(async)]
 fn show_window(app: AppHandle, login: Option<String>) {
     *app.state::<PendingLogin>().0.lock().unwrap() = login;
@@ -376,7 +346,7 @@ fn show(app: &AppHandle, label: &str, page: &str, (width, height): (f64, f64), r
     let window = app.get_webview_window(label).map_or_else(
         || {
             WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
-                .title("claude-profile")
+                .title("ai-profile")
                 .inner_size(width, height)
                 .min_inner_size(440., 360.)
                 .resizable(resizable)
@@ -450,14 +420,7 @@ fn toggle_panel(app: &AppHandle, icon: Rect) {
         let left = m.position().x as f64;
         x = x.min(left + m.size().width as f64 - width - 8. * scale).max(left + 8. * scale);
     }
-    // Below an icon at the top of the screen (macOS), above one at the bottom (Windows taskbar).
-    let at_bottom = screen.as_ref().is_some_and(|m| pos.y > m.position().y as f64 + m.size().height as f64 / 2.);
-    let y = if at_bottom {
-        let height = w.outer_size().map_or(200. * scale, |s| s.height as f64);
-        pos.y - height - 4. * scale
-    } else {
-        pos.y + size.height + 4. * scale
-    };
+    let y = pos.y + size.height + 4. * scale;
     let _ = w.set_position(PhysicalPosition::new(x, y));
     let _ = changed(app);
     let _ = w.show();
@@ -483,13 +446,9 @@ fn setup(app: &AppHandle, hidden: bool) -> tauri::Result<()> {
         .visible_on_all_workspaces(true)
         .visible(false)
         .build()?;
-    #[cfg(target_os = "macos")]
     let tray = TrayIconBuilder::with_id("tray").icon_templated(tauri::include_image!("icons/tray.png"));
-    // The black template icon would vanish on a dark taskbar: the app icon instead.
-    #[cfg(windows)]
-    let tray = TrayIconBuilder::with_id("tray").icon(tauri::include_image!("icons/32x32.png"));
     tray
-        .tooltip("claude-profile")
+        .tooltip("ai-profile")
         .menu(&tray_menu(app)?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
@@ -613,11 +572,7 @@ fn show_percent(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id("tray") {
         let text = left.map_or(String::new(), |n| t(app, "percent", &n.to_string()));
         // An empty title, not None: macOS would keep the previous one.
-        #[cfg(target_os = "macos")]
         let _ = tray.set_title(Some(text));
-        // The Windows tray shows no text next to the icon: the tooltip carries it.
-        #[cfg(windows)]
-        let _ = tray.set_tooltip(Some(if text.is_empty() { "claude-profile".to_string() } else { format!("claude-profile · {text}") }));
     }
 }
 
@@ -665,10 +620,8 @@ fn watch(app: &AppHandle) {
             if missing {
                 let _ = manage::write_icon(&paths, p, None);
             }
-            #[cfg(windows)]
-            let missing = missing || !os::ico_path(&paths, &p.id).exists();
-            if missing || !os::launcher_is_current(&paths, p, &exe) {
-                let _ = os::write_launcher(&paths, p, &exe);
+            if missing || !mac::launcher_is_current(&paths, p, &exe) {
+                let _ = mac::write_launcher(&paths, p, &exe);
             }
         }
     }
@@ -694,8 +647,6 @@ fn watch(app: &AppHandle) {
                     told.push(x.pid);
                 }
             }
-            #[cfg(windows)]
-            tag_windows(&paths, &store, &open);
             let running: Vec<bool> = store.profiles.iter().map(|p| procs::running(&open, p, &paths).is_some()).collect();
             let ids: Vec<String> = store.profiles.iter().map(|p| p.id.clone()).collect();
             let (added, states) = {
@@ -714,18 +665,6 @@ fn watch(app: &AppHandle) {
             }
         }
         std::thread::sleep(Duration::from_secs(3));
-    }
-}
-
-/// Each profile's windows get their own taskbar button and icon. Claude opens new windows
-/// (and restarts itself after some settings) without them, so this runs at every tick.
-#[cfg(windows)]
-fn tag_windows(paths: &Paths, store: &Store, open: &[procs::Proc]) {
-    let Ok(exe) = exe() else { return };
-    for p in store.profiles.iter().filter(|p| !p.is_default()) {
-        if let Some(x) = procs::running(open, p, paths) {
-            os::tag_windows(x.pid as u32, &os::identity(paths, p, &exe));
-        }
     }
 }
 
@@ -754,14 +693,12 @@ pub fn run(hidden: bool) {
             _ => {}
         })
         .setup(move |app| {
-            #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             Ok(setup(app.handle(), hidden)?)
         })
         .build(tauri::generate_context!())
-        .expect("claude-profile cannot start")
+        .expect("ai-profile cannot start")
         .run(|_app, _event| {
-            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 show_main(_app);
             }
@@ -812,14 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_wording_replaces_mac_wording() {
-        let s: Strings = [("about", "Mac"), ("about_win", "PC"), ("quit", "Quit")].map(|(k, v)| (k.to_string(), v.to_string())).into();
-        let got = for_this_system(s);
-        assert_eq!(got.len(), 2);
-        assert_eq!(got["about"], if cfg!(windows) { "PC" } else { "Mac" });
-    }
-
-    #[test]
     fn stray_guard_stops_loops() {
         let mut g = StrayGuard::default();
         let t = Instant::now();
@@ -831,9 +760,9 @@ mod tests {
     #[test]
     fn only_the_project_pages_open() {
         for ok in ["", "/releases/tag/v0.1.2", "#readme"] {
-            assert!(is_project_page(&format!("https://github.com/miseaprix/claude-profile{ok}")), "{ok}");
+            assert!(is_project_page(&format!("https://github.com/miseaprix/ai-profile{ok}")), "{ok}");
         }
-        for bad in ["https://evil.example", "https://github.com/miseaprix/claude-profile.evil", "file:///etc", "https://github.com/miseaprix/claude-profile-x/y"] {
+        for bad in ["https://evil.example", "https://github.com/miseaprix/ai-profile.evil", "file:///etc", "https://github.com/miseaprix/ai-profile-x/y"] {
             assert!(!is_project_page(bad), "{bad}");
         }
     }

@@ -364,7 +364,6 @@ mod tests {
         assert_eq!(last(&p, "pro"), [now, first[1].clone()]);
         let text = std::fs::read_to_string(p.usage("pro")).unwrap();
         assert_eq!(text.lines().count(), 3, "{text}");
-        #[cfg(unix)]
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(p.usage("pro")).unwrap().permissions()) & 0o777, 0o600);
     }
 

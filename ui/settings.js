@@ -1,6 +1,6 @@
 import { $, connectButton, el, errorText, i18n, invoke, notice, run, start, t } from "./app.js";
 
-const PROJECT = "https://github.com/miseaprix/claude-profile";
+const PROJECT = "https://github.com/miseaprix/ai-profile";
 let state;
 let drawn;
 let drawnProfiles;
