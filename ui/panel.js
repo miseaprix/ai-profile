@@ -20,7 +20,7 @@ addEventListener("keydown", (e) => e.key === "Escape" && invoke("close_panel"));
 new ResizeObserver(() => invoke("panel_height", { height: Math.ceil($("#panel").getBoundingClientRect().height) })).observe($("#panel"));
 
 function row(p) {
-  const node = el("article", { className: "row" }, iconOf(p), el("div", { className: "who" }, el("h3", { textContent: p.name, title: p.name }), stateOf(p)), ...actionsOf(p, launch), gaugesOf(p, true));
+  const node = el("article", { className: "row" }, iconOf(p), el("div", { className: "who" }, el("h3", { textContent: p.name, title: p.name }), stateOf(p)), ...actionsOf(p, launch, true), gaugesOf(p, true));
   node.dataset.color = p.color;
   node.classList.toggle("running", p.running);
   return node;

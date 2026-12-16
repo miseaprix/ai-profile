@@ -37,8 +37,8 @@ Au premier lancement, macOS demande aussi si ai-profile peut envoyer des notific
 
 1. **Nouveau profil**, puis un nom.
 2. Choisis Claude ou Codex, et la façon de se connecter. Pour une passerelle, la liste des modèles est lue à partir de l'adresse et de la clé.
-3. Sur la carte : **Lancer** ouvre Claude Desktop, **Terminal** ouvre Claude Code ou Codex sur le dossier de la configuration.
-4. **Ajouter une configuration** pour un autre harnais, ou le même avec d'autres réglages.
+3. Sur la carte du profil : **Claude** ouvre Claude Desktop (**Afficher Claude** s'il est déjà ouvert), **Orca** ouvre l'Orca du profil, **Terminal** ouvre Claude Code ou Codex sur le dossier de la configuration.
+4. **+** ajoute une configuration : un autre harnais, ou le même avec d'autres réglages.
 
 L'icône de la barre des menus donne les mêmes boutons. Chaque Claude est aussi dans Spotlight, sous « Claude <Nom> ».
 

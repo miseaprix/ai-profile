@@ -424,28 +424,44 @@ function moreButton(name, list) {
   return more;
 }
 
-function card(c, several) {
-  const about = [c.harness === "codex" ? "Codex" : "Claude", t(c.kind), several && c.main && t("main")].filter(Boolean).join(" · ");
-  const node = el("article", { className: "card" },
+// `orca`: the profile's button, on the configuration its Orca uses.
+function harness(c, p, orca) {
+  const kind = c.harness === "codex" ? "Codex" : "Claude";
+  // The card already says the profile's name.
+  const named = c.name !== p.name;
+  const title = named ? c.name : kind;
+  const several = p.id !== "default" && p.configs.filter((x) => x.harness === c.harness).length > 1;
+  const about = [title !== kind && kind, t(c.kind), several && c.main && t("main")].filter(Boolean).join(" · ");
+  const actions = actionsOf(c, launch);
+  if (orca) actions.splice(-1, 0, orca);
+  const node = el("article", { className: "harness" },
     iconOf(c),
-    el("div", { className: "who" }, el("h3", { textContent: c.name, title: c.name }), el("p", { textContent: about }), stateOf(c)),
-    moreButton(c.name, () => configMenu(c)),
+    el("div", { className: "who" }, el("h3", { textContent: title, title: c.name }), el("p", { textContent: about }), stateOf(c)),
+    moreButton(named ? c.name : `${c.name} ${kind}`, () => configMenu(c)),
     gaugesOf(c),
-    el("footer", {}, ...actionsOf(c, launch)),
+    el("footer", {}, ...actions),
   );
   node.dataset.color = c.color;
   node.classList.toggle("running", c.running);
   return node;
 }
 
-function section(p) {
-  const add = el("button", { textContent: t("config_add"), ariaLabel: `${t("config_add")} : ${p.name}` });
+function card(p) {
+  const add = el("button", { className: "more", textContent: "+", title: t("config_add"), ariaLabel: `${t("config_add")} : ${p.name}` });
   add.onclick = () => configDialog(p);
-  const several = (c) => p.id !== "default" && p.configs.filter((x) => x.harness === c.harness).length > 1;
-  return el("section", { className: "profile", ariaLabel: p.name },
-    el("header", {}, el("h2", { textContent: p.name, title: p.name }), orcaButton(p, openOrca), add, moreButton(p.name, () => profileMenu(p))),
-    p.configs.length ? el("div", { className: "cards" }, ...p.configs.map((c) => card(c, several(c)))) : el("p", { className: "quiet", textContent: t("profile_empty") }),
+  const orca = orcaButton(p, openOrca);
+  const host = p.configs.find((c) => c.main && c.harness === "claude") ?? p.configs[0];
+  const node = el("section", { className: "card", ariaLabel: p.name },
+    el("header", {}, el("h2", { textContent: p.name, title: p.name }), add, moreButton(p.name, () => profileMenu(p))),
+    ...p.configs.map((c) => harness(c, p, c === host && orca)),
+    ...(host ? [] : [el("p", { className: "quiet", textContent: t("profile_empty") }), el("footer", {}, orca)]),
   );
+  // As tall as its harnesses: shorter cards fill the column next to it.
+  node.style.gridRow = `span ${p.configs.length || 1}`;
+  const open = p.configs.find((c) => c.running);
+  if (open) node.dataset.color = open.color;
+  node.classList.toggle("open", !!open);
+  return node;
 }
 
 // Programs to install, each with its official page.
@@ -465,7 +481,7 @@ $("#import").onclick = importDialog;
 
 start((s) => {
   state = s;
-  $("#profiles").replaceChildren(...s.profiles.map(section));
+  $("#profiles").replaceChildren(...s.profiles.map(card));
   $("#empty").hidden = s.profiles.length > 1;
   $("#import").hidden = !s.candidates.length;
   drawMissing(s.missing);

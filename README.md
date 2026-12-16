@@ -37,8 +37,8 @@ On first launch, macOS also asks whether ai-profile may send notifications: allo
 
 1. **New profile**, then a name.
 2. Choose Claude or Codex, and how to sign in. For a gateway, the list of models is read with the address and key.
-3. On the card: **Launch** opens Claude Desktop, **Terminal** opens Claude Code or Codex on the configuration's folder.
-4. **Add a configuration** for another harness, or the same one with other settings.
+3. On the profile's card: **Claude** opens Claude Desktop (**Show Claude** when it is already open), **Orca** opens the profile's Orca, **Terminal** opens Claude Code or Codex on the configuration's folder.
+4. **+** adds a configuration: another harness, or the same one with other settings.
 
 The menu bar icon gives the same buttons. Each Claude is also in Spotlight, as "Claude <Name>".
 
