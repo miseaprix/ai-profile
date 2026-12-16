@@ -7,6 +7,7 @@ pub mod gateway;
 pub mod gui;
 pub mod secrets;
 pub mod icon;
+pub mod import;
 pub mod launch;
 pub mod mac;
 pub mod manage;

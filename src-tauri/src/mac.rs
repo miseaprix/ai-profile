@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const LAUNCHER_ID: &str = "local.ai-profile.launcher.";
+/// claude-profile's launchers open the same profiles under the same names.
+const OTHER_LAUNCHER_ID: &str = "local.claude-profile.launcher.";
 
 pub fn version(app: &Path) -> Option<String> {
     plist_value(app, "CFBundleShortVersionString")
@@ -107,7 +109,7 @@ pub fn sh(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-fn launchers(paths: &Paths, id: &str) -> Vec<PathBuf> {
+pub fn launchers(paths: &Paths, id: &str) -> Vec<PathBuf> {
     let own = format!("{LAUNCHER_ID}{id}");
     apps_in(&paths.applications).into_iter().filter(|a| plist_value(a, "CFBundleIdentifier").as_deref() == Some(&own)).collect()
 }
@@ -125,11 +127,16 @@ pub fn launcher_is_current(paths: &Paths, p: &Config, exe: &Path) -> bool {
 pub fn write_launcher(paths: &Paths, p: &Config, exe: &Path) -> Result<()> {
     let app = launcher_path(paths, &p.name);
     let own = launchers(paths, &p.id);
-    if app.exists() && !own.contains(&app) {
+    let foreign = app.exists() && !own.contains(&app);
+    let other = foreign && plist_value(&app, "CFBundleIdentifier").is_some_and(|id| id.starts_with(OTHER_LAUNCHER_ID));
+    if foreign && !other {
         return err("launcher_exists", app.display());
     }
     for old in own {
         fs::remove_dir_all(old)?;
+    }
+    if other {
+        return Ok(());
     }
     let contents = app.join("Contents");
     fs::create_dir_all(contents.join("MacOS"))?;
@@ -233,6 +240,23 @@ mod tests {
         assert_eq!(version(&renamed).as_deref(), Some("10.0"));
         assert_eq!(renamed, p.apps("entreprise").join("Claude Entreprise 2.app"));
         assert!(!app.exists());
+    }
+
+    #[test]
+    fn launcher_of_claude_profile_is_left_in_place() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let x = config(&p, "compagnie", "Compagnie");
+        let app = launcher_path(&p, "Compagnie");
+        fs::create_dir_all(app.join("Contents")).unwrap();
+        let plist = |id: &str| format!("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>");
+        let file = app.join("Contents/Info.plist");
+        fs::write(&file, plist("local.claude-profile.launcher.compagnie")).unwrap();
+        write_launcher(&p, &x, Path::new("/x/ai-profile")).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), plist("local.claude-profile.launcher.compagnie"));
+        assert!(!app.join("Contents/MacOS").exists() && launchers(&p, "compagnie").is_empty());
+        fs::write(&file, plist("com.other")).unwrap();
+        assert_eq!(write_launcher(&p, &x, Path::new("/x/ai-profile")).unwrap_err().code, "launcher_exists");
     }
 
     #[test]

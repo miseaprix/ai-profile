@@ -480,7 +480,7 @@ fn plan(paths: &Paths, store: &Store, going: &[&Config], mut data: Vec<PathBuf>,
         }
     }
     let apps = going.iter().map(|c| paths.apps(&c.id));
-    let launchers = going.iter().filter(|c| c.desktop_dir.is_some()).map(|c| mac::launcher_path(paths, &c.name));
+    let launchers = going.iter().flat_map(|c| mac::launchers(paths, &c.id));
     let delete = apps.chain(launchers).filter(|d| d.exists()).collect();
     let (trash, keep) = if keep_data { (vec![], data) } else { (data, vec![]) };
     Ok(Removal { delete, trash, keep })
