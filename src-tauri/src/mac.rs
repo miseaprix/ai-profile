@@ -1,7 +1,7 @@
 //! macOS: copies of Claude.app, Finder icons, launchers, and running instances.
 use crate::error::{Result, err};
 use crate::icon;
-use crate::profile::{Paths, Profile};
+use crate::profile::{Paths, Config};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,7 +34,7 @@ pub fn current_copy(paths: &Paths, id: &str) -> Option<PathBuf> {
 
 /// Returns the profile's copy of Claude, created, refreshed or renamed if needed,
 /// and whether it had to keep the original icon. The profile must not be running.
-pub fn ensure_copy(paths: &Paths, p: &Profile) -> Result<(PathBuf, bool)> {
+pub fn ensure_copy(paths: &Paths, p: &Config) -> Result<(PathBuf, bool)> {
     let Some(source) = version(&paths.claude_app) else {
         return err("claude_missing", paths.claude_app.display());
     };
@@ -116,13 +116,13 @@ pub fn launcher_path(paths: &Paths, name: &str) -> PathBuf {
     paths.applications.join(format!("Claude {name}.app"))
 }
 
-pub fn launcher_is_current(paths: &Paths, p: &Profile, exe: &Path) -> bool {
+pub fn launcher_is_current(paths: &Paths, p: &Config, exe: &Path) -> bool {
     let script = launcher_path(paths, &p.name).join("Contents/MacOS/launch");
     fs::read_to_string(script).is_ok_and(|s| s.contains(&format!("({} app {} ", sh(&exe.to_string_lossy()), p.id)))
 }
 
 /// Small app found by Spotlight as "Claude <Name>". It runs `ai-profile app <id>`.
-pub fn write_launcher(paths: &Paths, p: &Profile, exe: &Path) -> Result<()> {
+pub fn write_launcher(paths: &Paths, p: &Config, exe: &Path) -> Result<()> {
     let app = launcher_path(paths, &p.name);
     let own = launchers(paths, &p.id);
     if app.exists() && !own.contains(&app) {
@@ -212,7 +212,7 @@ mod tests {
     fn copy_lifecycle() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        let mut x = profile(&p, "entreprise", "Entreprise");
+        let mut x = config(&p, "entreprise", "Entreprise");
         assert_eq!(ensure_copy(&p, &x).unwrap_err().code, "claude_missing");
 
         fake_claude(&p.claude_app, "2.0");
@@ -239,7 +239,7 @@ mod tests {
     fn launcher_escapes_names() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        let x = profile(&p, "rd", "R&D \"x\" <1>");
+        let x = config(&p, "rd", "R&D \"x\" <1>");
         write_launcher(&p, &x, Path::new("/tmp/it's here/ai-profile")).unwrap();
         let app = p.applications.join("Claude R&D \"x\" <1>.app");
         let ok = |c: &mut Command| assert!(c.output().unwrap().status.success());
@@ -253,7 +253,7 @@ mod tests {
         let p = paths(d.path());
         fs::create_dir_all(p.root().join("icons")).unwrap();
         fs::write(p.icon("a"), "not an image").unwrap();
-        assert_eq!(write_launcher(&p, &profile(&p, "a", "A"), Path::new("/x")).unwrap_err().code, "icon_failed");
+        assert_eq!(write_launcher(&p, &config(&p, "a", "A"), Path::new("/x")).unwrap_err().code, "icon_failed");
         remove_launcher(&p, "a").unwrap();
         assert!(!launcher_path(&p, "A").exists());
     }
@@ -266,13 +266,13 @@ mod tests {
         let foreign = p.applications.join("Claude Mine.app/Contents");
         fs::create_dir_all(&foreign).unwrap();
         fs::write(foreign.join("Info.plist"), "other").unwrap();
-        let mut x = profile(&p, "a", "Mine");
+        let mut x = config(&p, "a", "Mine");
         assert_eq!(write_launcher(&p, &x, exe).unwrap_err().code, "launcher_exists");
         assert_eq!(fs::read_to_string(foreign.join("Info.plist")).unwrap(), "other");
 
         x.name = "One".into();
         write_launcher(&p, &x, exe).unwrap();
-        write_launcher(&p, &profile(&p, "a-b", "Other"), exe).unwrap();
+        write_launcher(&p, &config(&p, "a-b", "Other"), exe).unwrap();
         x.name = "Two".into();
         write_launcher(&p, &x, exe).unwrap();
         let exists = |n: &str| p.applications.join(n).exists();

@@ -207,5 +207,6 @@
   "cli_delete": "Supprimer",
   "cli_trash": "Mettre à la corbeille",
   "cli_keep": "Garder",
-  "cli_confirm": "Continuer ? [o/N]"
+  "cli_confirm": "Continuer ? [o/N]",
+  "error.secret_missing": "Cette clé n’est pas enregistrée dans le profil. Saisis-la de nouveau : {detail}"
 }

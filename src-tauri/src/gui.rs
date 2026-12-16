@@ -1,10 +1,9 @@
 //! Menu bar icon, windows, commands for the interface, and the watcher.
 use crate::error::{Error, Result};
-use crate::import::{self, Candidate};
-use crate::manage::{self, NewProfile, Removal};
-use crate::profile::{Color, DEFAULT, Kind, Paths, Profile, Settings, Store};
+use crate::manage::{self, NewConfig, Removal};
+use crate::profile::{Color, DEFAULT, Kind, Paths, Config, Settings, Store};
 use crate::usage::{self, Fetched, Latest};
-use crate::{envfile, fetch, icon, launch, notify, mac, procs};
+use crate::{fetch, icon, launch, notify, mac, procs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -57,16 +56,13 @@ fn t(app: &AppHandle, key: &str, name: &str) -> String {
 #[derive(Serialize)]
 struct View {
     #[serde(flatten)]
-    profile: Profile,
+    profile: Config,
     running: bool,
     icon: Option<String>,
-    env_warning: bool,
     /// Never signed in: the interface guides the first sign-in.
     first_run: bool,
     /// None: turned off for this profile.
     left: Option<usage::View>,
-    /// Budget found in the .env file, used when the profile has none.
-    env_budget: Option<f64>,
     /// Shown when the address and key are changed. Never the key.
     gateway_url: Option<String>,
     /// Orca is installed and starts Claude by default: the profile can open in it.
@@ -77,11 +73,10 @@ struct View {
 struct State {
     profiles: Vec<View>,
     settings: Settings,
-    candidates: Vec<Candidate>,
     claude_installed: bool,
     autostart: bool,
     terminals: Vec<&'static str>,
-    /// Profile whose sign-in guide was requested from the panel.
+    /// Config whose sign-in guide was requested from the panel.
     login: Option<String>,
 }
 
@@ -102,16 +97,13 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
     if paths.claude_app.exists() && !paths.small_icon(DEFAULT).exists() {
         let _ = icon::claude_icon(&paths).and_then(|i| manage::save_icon(&paths, DEFAULT, &i));
     }
-    let candidates = import::scan(&paths, &store);
     let (now, known) = (now(), app.state::<Usage>().0.lock().unwrap().clone());
     let orca_installed = paths.orca_app.exists();
-    let profiles = store.profiles.into_iter().map(|p| View {
+    let profiles = store.configs.into_iter().map(|p| View {
         left: p.usage.then(|| known.get(&p.id).cloned().unwrap_or_default().view(now)),
-        env_budget: p.env_file.as_deref().and_then(envfile::budget),
-        gateway_url: launch::gateway_env(&p).ok().flatten().map(|e| e.base_url),
+        gateway_url: p.base_url.clone(),
         running: procs::running(&open, &p, &paths).is_some(),
         icon: std::fs::read(paths.small_icon(&p.id)).ok().map(|b| data_url(&b)),
-        env_warning: p.env_file.as_deref().is_some_and(envfile::readable_by_others),
         first_run: launch::needs_login(&p),
         orca: orca_installed && launch::orca_uses_claude(&paths, &p.id),
         profile: p,
@@ -119,7 +111,6 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
     Ok(State {
         profiles: profiles.collect(),
         settings: store.settings,
-        candidates,
         claude_installed: paths.claude_app.exists(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         terminals: ["iTerm"].into_iter().filter(|t| Path::new(&format!("/Applications/{t}.app")).exists()).collect(),
@@ -188,7 +179,7 @@ fn open_page(url: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn create(app: AppHandle, paths: P, new: NewProfile) -> Result<String> {
+fn create(app: AppHandle, paths: P, new: NewConfig) -> Result<String> {
     let id = manage::create(&paths, new, &exe()?)?;
     changed(&app)?;
     Ok(id)
@@ -213,17 +204,8 @@ fn preview_icon(paths: P, color: Color, badge: Option<Vec<u8>>) -> Result<String
 }
 
 #[tauri::command(async)]
-fn set_gateway(app: AppHandle, paths: P, id: String, base_url: String, token: String) -> Result<()> {
-    manage::set_gateway(&paths, &id, &base_url, &token)?;
-    changed(&app)
-}
-
-#[tauri::command(async)]
-fn fix_env_permissions(app: AppHandle, paths: P, id: String) -> Result<()> {
-    if let Some(f) = &Store::load(&paths)?.get(&id)?.env_file {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o600))?;
-    }
+fn set_secret(app: AppHandle, paths: P, profile: String, secret: String, key: String) -> Result<()> {
+    manage::set_secret(&paths, &profile, &secret, &key)?;
     changed(&app)
 }
 
@@ -241,12 +223,6 @@ fn removal_plan(paths: P, id: String, keep_data: bool) -> Result<Removal> {
 #[tauri::command(async)]
 fn remove(app: AppHandle, paths: P, id: String, keep_data: bool) -> Result<()> {
     manage::remove(&paths, &id, keep_data)?;
-    changed(&app)
-}
-
-#[tauri::command(async)]
-fn import_profiles(app: AppHandle, paths: P, ids: Vec<String>) -> Result<()> {
-    import::import(&paths, &ids, &exe()?)?;
     changed(&app)
 }
 
@@ -466,7 +442,7 @@ fn setup(app: &AppHandle, hidden: bool) -> tauri::Result<()> {
         show_main(app);
     }
     let paths = app.state::<Paths>();
-    for p in Store::load(&paths).map(|s| s.profiles).unwrap_or_default() {
+    for p in Store::load(&paths).map(|s| s.configs).unwrap_or_default() {
         let readings = usage::last(&paths, &p.id);
         app.state::<Usage>().0.lock().unwrap().insert(p.id, Latest { readings, ..Latest::default() });
     }
@@ -500,10 +476,10 @@ fn now() -> i64 {
     chrono::Local::now().timestamp()
 }
 
-fn fetch_usage(paths: &Paths, p: &Profile) -> Fetched {
-    match (p.kind, launch::gateway_env(p)) {
+fn fetch_usage(paths: &Paths, p: &Config) -> Fetched {
+    match (p.kind, launch::gateway_env(paths, p)) {
         (Kind::Account, _) => fetch::read_claude_usage(p, paths, now()),
-        (Kind::Gateway, Ok(Some(env))) => fetch::gateway_usage(&env, p.budget_usd.or_else(|| envfile::budget(p.env_file.as_deref()?)), now()),
+        (Kind::Gateway, Ok(Some(env))) => fetch::gateway_usage(&env, p.budget_usd, now()),
         (Kind::Gateway, _) => Fetched::Unavailable("env".into()),
     }
 }
@@ -535,7 +511,7 @@ fn read_usage(app: &AppHandle, pokes: &mpsc::Receiver<Poke>) {
     loop {
         let store = Store::load(&paths);
         std::thread::scope(|s| {
-            for p in store.iter().flat_map(|s| &s.profiles).filter(|p| p.usage) {
+            for p in store.iter().flat_map(|s| &s.configs).filter(|p| p.usage) {
                 let (paths, known) = (&paths, &known);
                 s.spawn(move || {
                     let got = fetch_usage(paths, p);
@@ -614,7 +590,7 @@ fn watch(app: &AppHandle) {
     let paths = app.state::<Paths>().inner().clone();
     if let (Ok(store), Ok(exe)) = (Store::load(&paths), exe()) {
         // The app may have moved since the launchers were written.
-        for p in store.profiles.iter().filter(|p| !p.is_default() && p.desktop_dir.is_some()) {
+        for p in store.configs.iter().filter(|p| !p.is_default() && p.desktop_dir.is_some()) {
             // An icon can be missing: drawn by a copy of the app that ran inside another app's container.
             let missing = !paths.icon(&p.id).exists();
             if missing {
@@ -647,8 +623,8 @@ fn watch(app: &AppHandle) {
                     told.push(x.pid);
                 }
             }
-            let running: Vec<bool> = store.profiles.iter().map(|p| procs::running(&open, p, &paths).is_some()).collect();
-            let ids: Vec<String> = store.profiles.iter().map(|p| p.id.clone()).collect();
+            let running: Vec<bool> = store.configs.iter().map(|p| procs::running(&open, p, &paths).is_some()).collect();
+            let ids: Vec<String> = store.configs.iter().map(|p| p.id.clone()).collect();
             let (added, states) = {
                 let usage = app.state::<Usage>();
                 let mut known = usage.0.lock().unwrap();
@@ -657,7 +633,7 @@ fn watch(app: &AppHandle) {
             if added {
                 poke(app, Poke::Now);
             }
-            let seen = Some((running, store.profiles, states));
+            let seen = Some((running, store.configs, states));
             if seen != last {
                 let _ = changed(app);
                 show_percent(app);
@@ -679,8 +655,8 @@ pub fn run(hidden: bool) {
         .manage(Usage::default())
         .manage(PendingLogin::default())
         .invoke_handler(tauri::generate_handler![
-            state, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_gateway, fix_env_permissions, removal_plan, quit_profile,
-            remove, import_profiles, reveal, pick_folder, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
+            state, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_secret, removal_plan, quit_profile,
+            remove, reveal, pick_folder, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
             login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
             notifications, ask_notifications, notification_settings, test_notification
         ])

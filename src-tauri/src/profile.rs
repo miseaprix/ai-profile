@@ -1,4 +1,4 @@
-//! Profiles and the file that lists them.
+//! Profiles, their configurations, and the file that lists them.
 use crate::error::{Error, Result, err};
 use crate::usage::Window;
 use serde::{Deserialize, Serialize};
@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const DEFAULT: &str = "default";
+pub const DEFAULT_CODEX: &str = "default-codex";
 
 /// Every location used by the app, so that tests never touch the real ones.
 #[derive(Debug, Clone)]
@@ -31,13 +32,28 @@ impl Paths {
         }
     }
 
-    /// Claude Desktop and Claude Code folders of a new profile.
-    pub fn profile_dirs(&self, id: &str) -> (PathBuf, PathBuf) {
-        (self.app_support.join(format!("Claude-Profile-{id}")), self.home.join(format!(".claude-{id}")))
+    /// Root folder of a new configuration.
+    pub fn config_dir(&self, harness: Harness, id: &str) -> PathBuf {
+        self.home.join(match harness {
+            Harness::Claude => format!(".claude-{id}"),
+            Harness::Codex => format!(".codex-{}", id.strip_suffix("-codex").unwrap_or(id)),
+        })
     }
-    /// Data of the profile's own Orca, next to its Claude Desktop data.
-    pub fn orca_dir(&self, id: &str) -> PathBuf {
-        self.app_support.join(format!("Orca-Profile-{id}"))
+    /// Claude Desktop's data for a Claude configuration.
+    pub fn desktop_dir(&self, id: &str) -> PathBuf {
+        self.app_support.join(format!("Claude-Profile-{id}"))
+    }
+    /// Data of the profile's own Orca.
+    pub fn orca_dir(&self, profile: &str) -> PathBuf {
+        self.app_support.join(format!("Orca-Profile-{profile}"))
+    }
+    /// What the app gives a profile's Orca. Outside Application Support: Orca's command
+    /// setting is a command line, where a space would need quotes.
+    pub fn tools(&self, profile: &str) -> PathBuf {
+        self.home.join(".ai-profile").join(profile)
+    }
+    pub fn secret(&self, profile: &str, id: &str) -> PathBuf {
+        self.root().join("secrets").join(profile).join(format!("{id}.key"))
     }
     pub fn root(&self) -> PathBuf {
         self.app_support.join("ai-profile")
@@ -57,10 +73,6 @@ impl Paths {
     pub fn usage(&self, id: &str) -> PathBuf {
         self.root().join("usage").join(format!("{id}.jsonl"))
     }
-    /// Gateway address and key of a profile created in the app.
-    pub fn gateway_env(&self, id: &str) -> PathBuf {
-        self.root().join("gateways").join(format!("{id}.env"))
-    }
     pub fn run(&self) -> PathBuf {
         self.root().join("run")
     }
@@ -76,6 +88,14 @@ impl Paths {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Harness {
+    Claude,
+    Codex,
+}
+
+/// How a configuration signs in: with the user's own account, or a gateway address and key.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -103,12 +123,44 @@ pub enum IconStyle {
     Badge,
 }
 
+/// An identity (a client, oneself) and the keys its configurations share.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub secrets: Vec<Secret>,
+    /// Orca's status hooks are copied into the profile's Codex configurations.
+    #[serde(default)]
+    pub orca_hooks: bool,
+}
+
+/// An API key, known by its name. The key itself is in a file of its own (see `secrets`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Secret {
+    pub id: String,
+    pub name: String,
+}
+
+/// One harness on a root folder of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+    pub id: String,
+    /// Id of the profile it belongs to.
+    pub profile: String,
+    pub harness: Harness,
+    /// The one the profile's Orca uses for this harness.
+    #[serde(default)]
+    pub main: bool,
+    pub name: String,
     pub kind: Kind,
-    pub env_file: Option<PathBuf>,
+    /// Gateway address, key and model.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub secret: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
     pub color: Color,
     pub icon_style: IconStyle,
     /// None: terminal only.
@@ -124,7 +176,7 @@ pub struct Profile {
     /// Read and show what is left.
     #[serde(default = "yes")]
     pub usage: bool,
-    /// Monthly budget of a gateway. None: the one in the .env file, if any.
+    /// Monthly budget of a gateway.
     #[serde(default)]
     pub budget_usd: Option<f64>,
 }
@@ -133,9 +185,9 @@ fn yes() -> bool {
     true
 }
 
-impl Profile {
+impl Config {
     pub fn is_default(&self) -> bool {
-        self.id == DEFAULT
+        [DEFAULT, DEFAULT_CODEX].contains(&self.id.as_str())
     }
 }
 
@@ -176,6 +228,7 @@ impl Settings {
 pub struct Store {
     version: u32,
     pub profiles: Vec<Profile>,
+    pub configs: Vec<Config>,
     #[serde(default)]
     pub settings: Settings,
 }
@@ -189,7 +242,7 @@ impl Store {
             Err(e) => return Err(e.into()),
         };
         match serde_json::from_str::<Store>(&text) {
-            Ok(s) if s.version == 1 && s.profiles.iter().any(Profile::is_default) && s.profiles.iter().all(|p| valid_id(&p.id)) => Ok(s),
+            Ok(s) if s.version == 2 && s.is_sound() => Ok(s),
             _ => err("store_corrupt", file.display()),
         }
     }
@@ -203,23 +256,50 @@ impl Store {
         Ok(out)
     }
 
+    fn is_sound(&self) -> bool {
+        let has = |id: &str| self.configs.iter().any(|c| c.id == id);
+        let secrets = || self.profiles.iter().flat_map(|p| &p.secrets).map(|x| &x.id);
+        let ids = self.profiles.iter().map(|p| &p.id).chain(self.configs.iter().map(|c| &c.id)).chain(secrets());
+        ids.into_iter().all(|id| valid_id(id)) && self.profile(DEFAULT).is_ok() && has(DEFAULT) && has(DEFAULT_CODEX) && self.configs.iter().all(|c| self.check_links(c).is_ok())
+    }
+
+    /// The profile and the key a configuration refers to exist.
+    fn check_links(&self, c: &Config) -> Result<()> {
+        let p = self.profile(&c.profile)?;
+        match &c.secret {
+            Some(id) if !p.secrets.iter().any(|x| x.id == *id) => err("secret_missing", id),
+            _ => Ok(()),
+        }
+    }
+
+    /// The user's usual folders, as a first profile.
     fn new(paths: &Paths) -> Store {
-        let default = Profile {
-            id: DEFAULT.into(),
-            name: "Claude".into(),
+        let usual = |id: &str, harness, name: &str, color, dir: &str, desktop_dir| Config {
+            id: id.into(),
+            profile: DEFAULT.into(),
+            harness,
+            main: true,
+            name: name.into(),
             kind: Kind::Account,
-            env_file: None,
-            color: Color::Orange,
+            base_url: None,
+            secret: None,
+            model: None,
+            color,
             icon_style: IconStyle::Color,
-            desktop_dir: Some(paths.app_support.join("Claude")),
-            config_dir: paths.home.join(".claude"),
+            desktop_dir,
+            config_dir: paths.home.join(dir),
             imported: false,
             login_done: false,
             last_dir: None,
-            usage: true,
+            usage: harness == Harness::Claude,
             budget_usd: None,
         };
-        Store { version: 1, profiles: vec![default], settings: Settings::default() }
+        let configs = vec![
+            usual(DEFAULT, Harness::Claude, "Claude", Color::Orange, ".claude", Some(paths.app_support.join("Claude"))),
+            usual(DEFAULT_CODEX, Harness::Codex, "Codex", Color::Green, ".codex", None),
+        ];
+        let profile = Profile { id: DEFAULT.into(), name: "Default".into(), secrets: vec![], orca_hooks: false };
+        Store { version: 2, profiles: vec![profile], configs, settings: Settings::default() }
     }
 
     pub fn save(&self, paths: &Paths) -> Result<()> {
@@ -228,45 +308,86 @@ impl Store {
         write_private(&paths.store(), &text)
     }
 
-    pub fn get(&self, id: &str) -> Result<&Profile> {
+    pub fn get(&self, id: &str) -> Result<&Config> {
+        self.configs.iter().find(|p| p.id == id).ok_or_else(|| Error::new("not_found", id))
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Result<&mut Config> {
+        self.configs.iter_mut().find(|p| p.id == id).ok_or_else(|| Error::new("not_found", id))
+    }
+
+    pub fn profile(&self, id: &str) -> Result<&Profile> {
         self.profiles.iter().find(|p| p.id == id).ok_or_else(|| Error::new("not_found", id))
     }
 
-    pub fn get_mut(&mut self, id: &str) -> Result<&mut Profile> {
+    pub fn profile_mut(&mut self, id: &str) -> Result<&mut Profile> {
         self.profiles.iter_mut().find(|p| p.id == id).ok_or_else(|| Error::new("not_found", id))
     }
 
-    pub fn insert(&mut self, p: Profile) -> Result<()> {
-        if !valid_id(&p.id) || p.id == DEFAULT {
+    /// The configuration the profile's Orca uses for this harness.
+    pub fn main(&self, profile: &str, harness: Harness) -> Option<&Config> {
+        self.configs.iter().find(|c| c.main && c.profile == profile && c.harness == harness)
+    }
+
+    pub fn set_main(&mut self, id: &str) -> Result<()> {
+        let (profile, harness) = self.get(id).map(|c| (c.profile.clone(), c.harness))?;
+        for c in self.configs.iter_mut().filter(|c| c.profile == profile && c.harness == harness) {
+            c.main = c.id == id;
+        }
+        Ok(())
+    }
+
+    pub fn insert_profile(&mut self, p: Profile) -> Result<()> {
+        if !valid_id(&p.id) {
+            return err("bad_id", p.id);
+        }
+        if self.profile(&p.id).is_ok() {
+            return err("id_taken", p.id);
+        }
+        self.check_profile_name(&p.name, &p.id)?;
+        self.profiles.push(p);
+        Ok(())
+    }
+
+    /// The first configuration of a harness is the profile's main one.
+    pub fn insert(&mut self, mut p: Config) -> Result<()> {
+        if !valid_id(&p.id) || p.is_default() {
             return err("bad_id", p.id);
         }
         if self.get(&p.id).is_ok() {
             return err("id_taken", p.id);
         }
         self.check_name(&p.name, &p.id)?;
-        self.profiles.push(p);
+        self.check_links(&p)?;
+        p.main = self.main(&p.profile, p.harness).is_none();
+        self.configs.push(p);
         Ok(())
     }
 
     /// Names become file names, so they must be unique and safe.
     pub fn check_name(&self, name: &str, own_id: &str) -> Result<()> {
-        let bad = name.trim() != name
-            || name.is_empty()
-            || name.starts_with('.')
-            || name.chars().count() > 40
-            || name.chars().any(|c| c == '/' || c == ':' || c.is_control());
-        if bad {
-            return err("bad_name", name.escape_debug());
-        }
-        if self.profiles.iter().any(|p| p.id != own_id && p.name.to_lowercase() == name.to_lowercase()) {
-            return err("name_taken", name);
-        }
-        Ok(())
+        name_ok(name, self.configs.iter().filter(|c| c.id != own_id).map(|c| c.name.as_str()))
+    }
+
+    pub fn check_profile_name(&self, name: &str, own_id: &str) -> Result<()> {
+        name_ok(name, self.profiles.iter().filter(|p| p.id != own_id).map(|p| p.name.as_str()))
     }
 }
 
+fn name_ok<'a>(name: &str, mut others: impl Iterator<Item = &'a str>) -> Result<()> {
+    let bad = name.trim() != name
+        || name.is_empty()
+        || name.starts_with('.')
+        || name.chars().count() > 40
+        || name.chars().any(|c| c == '/' || c == ':' || c.is_control());
+    if bad {
+        return err("bad_name", name.escape_debug());
+    }
+    if others.any(|o| o.to_lowercase() == name.to_lowercase()) { err("name_taken", name) } else { Ok(()) }
+}
+
 /// Ids become folder names.
-fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     let ok = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
     !id.is_empty() && !id.starts_with('-') && id.bytes().all(ok)
 }
@@ -310,17 +431,26 @@ pub mod testing {
         p
     }
 
-    pub fn profile(paths: &Paths, id: &str, name: &str) -> Profile {
-        let (desktop, config) = paths.profile_dirs(id);
-        Profile {
+    pub fn profile(id: &str, name: &str) -> Profile {
+        Profile { id: id.into(), name: name.into(), secrets: vec![], orca_hooks: false }
+    }
+
+    /// A claude.ai configuration of the default profile.
+    pub fn config(paths: &Paths, id: &str, name: &str) -> Config {
+        Config {
             id: id.into(),
+            profile: DEFAULT.into(),
+            harness: Harness::Claude,
+            main: false,
             name: name.into(),
             kind: Kind::Account,
-            env_file: None,
+            base_url: None,
+            secret: None,
+            model: None,
             color: Color::Violet,
             icon_style: IconStyle::Color,
-            desktop_dir: Some(desktop),
-            config_dir: config,
+            desktop_dir: Some(paths.desktop_dir(id)),
+            config_dir: paths.config_dir(Harness::Claude, id),
             imported: false,
             login_done: false,
             last_dir: None,
@@ -336,14 +466,70 @@ mod tests {
     use super::*;
 
     #[test]
-    fn load_without_file_gives_default() {
+    fn new_store_has_the_usual_folders() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let s = Store::load(&p).unwrap();
-        assert_eq!(s.profiles.len(), 1);
-        assert_eq!(s.profiles[0].id, "default");
-        assert_eq!(s.profiles[0].config_dir, p.home.join(".claude"));
-        assert_eq!(s.profiles[0].desktop_dir, Some(p.app_support.join("Claude")));
+        assert_eq!(s.profiles.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["default"]);
+        let (claude, codex) = (s.get("default").unwrap(), s.get("default-codex").unwrap());
+        assert_eq!((claude.harness, &claude.config_dir), (Harness::Claude, &p.home.join(".claude")));
+        assert_eq!((codex.harness, &codex.config_dir), (Harness::Codex, &p.home.join(".codex")));
+        assert_eq!((&claude.desktop_dir, &codex.desktop_dir), (&Some(p.app_support.join("Claude")), &None));
+        assert!(s.configs.len() == 2 && s.configs.iter().all(|c| c.is_default() && c.main && c.profile == DEFAULT));
+    }
+
+    #[test]
+    fn one_main_config_per_harness() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let mut s = Store::load(&p).unwrap();
+        s.insert_profile(profile("compagnie", "Compagnie")).unwrap();
+        for (id, harness) in [("a1", Harness::Claude), ("a2", Harness::Claude), ("a3", Harness::Codex)] {
+            s.insert(Config { profile: "compagnie".into(), harness, ..config(&p, id, id) }).unwrap();
+        }
+        assert_eq!(s.main("compagnie", Harness::Claude).unwrap().id, "a1");
+        s.set_main("a2").unwrap();
+        assert_eq!(s.main("compagnie", Harness::Claude).unwrap().id, "a2");
+        assert_eq!(s.main("compagnie", Harness::Codex).unwrap().id, "a3");
+        assert_eq!(s.main("default", Harness::Claude).unwrap().id, "default");
+        assert_eq!(s.configs.iter().filter(|c| c.profile == "compagnie" && c.main).count(), 2);
+        assert_eq!(s.set_main("nope").unwrap_err().code, "not_found");
+    }
+
+    #[test]
+    fn config_needs_a_known_profile_and_secret() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let mut s = Store::load(&p).unwrap();
+        s.insert_profile(profile("compagnie", "Compagnie")).unwrap();
+        let mut c = config(&p, "a", "A");
+        c.profile = "nope".into();
+        assert_eq!(s.insert(c.clone()).unwrap_err().code, "not_found");
+        (c.profile, c.secret) = ("compagnie".into(), Some("cle".into()));
+        assert_eq!(s.insert(c.clone()).unwrap_err().code, "secret_missing");
+        s.profile_mut("compagnie").unwrap().secrets.push(Secret { id: "cle".into(), name: "CompagnieGPT".into() });
+        s.insert(c).unwrap();
+    }
+
+    #[test]
+    fn profile_names_and_ids_are_checked() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Store::load(&paths(d.path())).unwrap();
+        s.insert_profile(profile("compagnie", "Compagnie")).unwrap();
+        for (id, name, code) in [("compagnie", "B", "id_taken"), ("..", "B", "bad_id"), ("b", "compagnie", "name_taken"), ("b", "", "bad_name")] {
+            assert_eq!(s.insert_profile(profile(id, name)).unwrap_err().code, code, "{id:?} {name:?}");
+        }
+    }
+
+    #[test]
+    fn folders_follow_the_harness() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        assert_eq!(p.config_dir(Harness::Claude, "compagnie"), p.home.join(".claude-compagnie"));
+        assert_eq!(p.config_dir(Harness::Codex, "compagnie-codex"), p.home.join(".codex-compagnie"));
+        assert_eq!(p.config_dir(Harness::Codex, "compagnie-essai"), p.home.join(".codex-compagnie-essai"));
+        assert_eq!(p.secret("compagnie", "cle"), p.root().join("secrets/compagnie/cle.key"));
+        assert_eq!(p.tools("compagnie"), p.home.join(".ai-profile/compagnie"));
     }
 
     #[test]
@@ -351,12 +537,26 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         fs::create_dir_all(p.root()).unwrap();
-        // A hand-edited ".." would make the app's own folder look like a profile's copy.
-        let mut s = Store::load(&p).unwrap();
-        s.profiles.push(profile(&p, "..", "X"));
-        let bad_id = serde_json::to_string(&s).unwrap();
-        for text in ["{oops", "", r#"{"version":2,"profiles":[]}"#, r#"{"version":1,"profiles":[]}"#, &bad_id] {
-            fs::write(p.store(), text).unwrap();
+        let good = Store::load(&p).unwrap();
+        let broken = |change: &dyn Fn(&mut Store)| {
+            let mut s = good.clone();
+            change(&mut s);
+            serde_json::to_string(&s).unwrap()
+        };
+        let secret = |id: &str| Secret { id: id.into(), name: "X".into() };
+        for text in [
+            "{oops".to_string(),
+            "".into(),
+            r#"{"version":2,"profiles":[],"configs":[]}"#.into(),
+            broken(&|s| s.version = 1),
+            // A hand-edited ".." would make the app's own folder look like a profile's.
+            broken(&|s| s.configs.push(config(&p, "..", "X"))),
+            broken(&|s| s.profiles.push(profile("..", "X"))),
+            broken(&|s| s.profiles[0].secrets.push(secret(".."))),
+            broken(&|s| s.configs[0].profile = "nope".into()),
+            broken(&|s| s.configs[0].secret = Some("nope".into())),
+        ] {
+            fs::write(p.store(), &text).unwrap();
             assert_eq!(Store::load(&p).unwrap_err().code, "store_corrupt", "{text}");
             assert_eq!(fs::read_to_string(p.store()).unwrap(), text);
         }
@@ -367,7 +567,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let mut s = Store::load(&p).unwrap();
-        s.insert(profile(&p, "entreprise", "Entreprise")).unwrap();
+        s.insert(config(&p, "entreprise", "Entreprise")).unwrap();
         let long = "x".repeat(41);
         for (id, name, code) in [
             ("default", "X", "bad_id"),
@@ -384,9 +584,9 @@ mod tests {
             ("b", &long, "bad_name"),
             ("b", "entreprise", "name_taken"),
         ] {
-            assert_eq!(s.insert(profile(&p, id, name)).unwrap_err().code, code, "{id:?} {name:?}");
+            assert_eq!(s.insert(config(&p, id, name)).unwrap_err().code, code, "{id:?} {name:?}");
         }
-        assert_eq!(s.profiles.len(), 2);
+        assert_eq!(s.configs.len(), 3);
     }
 
     #[test]
@@ -394,27 +594,12 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let mut s = Store::load(&p).unwrap();
-        s.insert(profile(&p, "client-1", "Client Été")).unwrap();
+        s.insert(config(&p, "client-1", "Client Été")).unwrap();
         s.save(&p).unwrap();
         assert_eq!(Store::load(&p).unwrap(), s);
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(p.store()).unwrap().permissions()) & 0o777, 0o600);
         assert_eq!(s.get("client-1").unwrap().name, "Client Été");
         assert_eq!(s.get("x").unwrap_err().code, "not_found");
-    }
-
-    #[test]
-    fn v010_store_loads_and_keeps_fields() {
-        let d = tempfile::tempdir().unwrap();
-        let p = paths(d.path());
-        fs::create_dir_all(p.root()).unwrap();
-        fs::write(p.store(), include_str!("testdata/profiles-0.1.0.json")).unwrap();
-        let s = Store::load(&p).unwrap();
-        let x = s.get("entreprise").unwrap();
-        assert_eq!((x.usage, x.budget_usd, x.imported, x.env_file.as_deref()), (true, None, true, Some(Path::new("/Users/x/.claude-entreprise.env"))));
-        assert_eq!((s.settings.usage_minutes, s.settings.menubar.clone(), s.settings.update_check, s.settings.import_seen), (5, None, true, true));
-        s.save(&p).unwrap();
-        assert_eq!(Store::load(&p).unwrap(), s);
-        assert_eq!(Settings::default(), Settings { import_seen: false, ..s.settings });
     }
 
     #[test]

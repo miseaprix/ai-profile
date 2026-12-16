@@ -21,6 +21,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("env_missing", "The .env file cannot be read: {detail}"),
     ("env_incomplete", "Missing value in the .env file: {detail}"),
     ("env_bad_url", "ANTHROPIC_BASE_URL must start with http:// or https://: {detail}"),
+    ("secret_missing", "This key is not stored in the profile. Enter it again: {detail}"),
     ("gateway_url", "The address must start with https:// or http://, without spaces."),
     ("gateway_token", "The key is empty, or holds spaces or quotes."),
     ("not_gateway", "This profile has no gateway: {detail}"),

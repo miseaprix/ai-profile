@@ -1,8 +1,0 @@
-{
-  "version": 1,
-  "profiles": [
-    { "id": "default", "name": "Claude", "kind": "account", "env_file": null, "color": "orange", "icon_style": "color", "desktop_dir": "/Users/x/Library/Application Support/Claude", "config_dir": "/Users/x/.claude", "imported": false, "login_done": false, "last_dir": null },
-    { "id": "entreprise", "name": "Entreprise", "kind": "gateway", "env_file": "/Users/x/.claude-entreprise.env", "color": "blue", "icon_style": "badge", "desktop_dir": "/Users/x/Library/Application Support/Claude-Gateway", "config_dir": "/Users/x/.claude-entreprise", "imported": true, "login_done": false, "last_dir": null }
-  ],
-  "settings": { "lang": null, "terminal": null, "import_seen": true }
-}

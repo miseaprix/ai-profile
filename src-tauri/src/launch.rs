@@ -1,8 +1,8 @@
 //! Opens a profile, in Claude Desktop or in a terminal.
-use crate::envfile::{GatewayEnv, read_gateway_env};
+use crate::envfile::GatewayEnv;
 use crate::error::{Error, Result, err};
-use crate::profile::{DEFAULT, Kind, Paths, Profile, Store};
-use crate::{gateway, mac, procs};
+use crate::profile::{DEFAULT, Kind, Paths, Config, Store};
+use crate::{gateway, mac, procs, secrets};
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
@@ -41,7 +41,7 @@ fn assignment(key: &str, value: &Path) -> OsString {
 }
 
 /// `new: false` shows the instance already running from `app`, and reopens its window if closed.
-pub fn desktop_command(p: &Profile, app: &Path, new: bool) -> Command {
+pub fn desktop_command(p: &Config, app: &Path, new: bool) -> Command {
     let mut c = Command::new("/usr/bin/open");
     clean_env(&mut c);
     // -n: the copies share Claude's bundle id, so a plain `open` could show one of them instead.
@@ -60,12 +60,12 @@ pub fn desktop_command(p: &Profile, app: &Path, new: bool) -> Command {
     c
 }
 
-pub fn cli_command(p: &Profile, env: Option<&GatewayEnv>, args: &[OsString]) -> Command {
+pub fn cli_command(p: &Config, env: Option<&GatewayEnv>, args: &[OsString]) -> Command {
     claude_command(Path::new("claude"), p, env, args)
 }
 
 /// Claude Code for a profile: its folder, and its gateway through variables, never arguments.
-pub fn claude_command(program: &Path, p: &Profile, env: Option<&GatewayEnv>, args: &[OsString]) -> Command {
+pub fn claude_command(program: &Path, p: &Config, env: Option<&GatewayEnv>, args: &[OsString]) -> Command {
     let mut c = Command::new(program);
     clean_env(&mut c);
     if !p.is_default() {
@@ -81,12 +81,14 @@ pub fn claude_command(program: &Path, p: &Profile, env: Option<&GatewayEnv>, arg
     c
 }
 
-pub fn gateway_env(p: &Profile) -> Result<Option<GatewayEnv>> {
-    match (p.kind, &p.env_file) {
-        (Kind::Account, _) => Ok(None),
-        (Kind::Gateway, Some(f)) => read_gateway_env(f).map(Some),
-        (Kind::Gateway, None) => err("env_missing", &p.name),
+/// Address, key and model of a gateway configuration. None: the user's own account.
+pub fn gateway_env(paths: &Paths, c: &Config) -> Result<Option<GatewayEnv>> {
+    if c.kind == Kind::Account {
+        return Ok(None);
     }
+    let base_url = c.base_url.clone().ok_or_else(|| Error::new("gateway_url", ""))?;
+    let secret = c.secret.as_deref().ok_or_else(|| Error::new("secret_missing", &c.name))?;
+    Ok(Some(GatewayEnv { base_url, token: secrets::read(paths, &c.profile, secret)?, model: c.model.clone() }))
 }
 
 pub fn create_private_dir(dir: &Path) -> Result<()> {
@@ -112,7 +114,7 @@ fn run_open(mut c: Command) -> Result<()> {
     if out.status.success() { Ok(()) } else { err("open_failed", String::from_utf8_lossy(&out.stderr).trim()) }
 }
 
-fn claude_for(paths: &Paths, p: &Profile) -> Result<std::path::PathBuf> {
+fn claude_for(paths: &Paths, p: &Config) -> Result<std::path::PathBuf> {
     if p.is_default() {
         if !paths.claude_app.exists() {
             return err("claude_missing", paths.claude_app.display());
@@ -146,7 +148,7 @@ pub fn desktop(paths: &Paths, id: &str) -> Result<Opened> {
     if !p.is_default() {
         // Without its gateway settings, the profile would open on a claude.ai login screen.
         if p.kind == Kind::Gateway && !gateway::configured(dir)?
-            && let Some(env) = gateway_env(p)?
+            && let Some(env) = gateway_env(paths, p)?
         {
             gateway::ensure(dir, &env)?;
         }
@@ -170,7 +172,7 @@ pub fn desktop(paths: &Paths, id: &str) -> Result<Opened> {
 /// Orca on the profile's Claude Code folder, in an Orca of its own like Claude Desktop.
 /// The default profile opens the user's usual Orca. Orca keeps one instance per data folder,
 /// so starting it again brings the running one to the front.
-pub fn orca_command(paths: &Paths, p: &Profile, env: Option<&GatewayEnv>) -> Command {
+pub fn orca_command(paths: &Paths, p: &Config, env: Option<&GatewayEnv>) -> Command {
     // Started directly rather than through `open`, so the gateway key stays out of arguments.
     let mut c = Command::new(if p.is_default() { "/usr/bin/open".into() } else { paths.orca_app.join("Contents/MacOS/Orca") });
     clean_env(&mut c);
@@ -228,7 +230,7 @@ pub fn orca(paths: &Paths, id: &str) -> Result<()> {
         return err("orca_missing", paths.orca_app.display());
     }
     let p = Store::load(paths)?.get(id)?.clone();
-    let env = gateway_env(&p)?;
+    let env = gateway_env(paths, &p)?;
     if !p.is_default() {
         create_private_dir(&p.config_dir)?;
     }
@@ -263,12 +265,12 @@ fn strays_for(procs: &[procs::Proc], store: &Store, paths: &Paths, id: &str) -> 
     procs::strays(procs, store, paths).into_iter().filter(|(_, x)| id == DEFAULT || x == id).map(|(x, _)| x.pid).collect()
 }
 
-pub fn needs_login(p: &Profile) -> bool {
-    p.kind == Kind::Account && !p.is_default() && !p.login_done
+pub fn needs_login(p: &Config) -> bool {
+    p.kind == Kind::Account && p.desktop_dir.is_some() && !p.is_default() && !p.login_done
 }
 
 /// A sign-in link opens in any running Claude, so the first sign-in needs to be alone.
-fn check_login(procs: &[procs::Proc], store: &Store, p: &Profile, paths: &Paths) -> Result<()> {
+fn check_login(procs: &[procs::Proc], store: &Store, p: &Config, paths: &Paths) -> Result<()> {
     let others = procs::others(procs, store, &p.id, paths);
     if needs_login(p) && !others.is_empty() { err("login_first", others.join(", ")) } else { Ok(()) }
 }
@@ -294,7 +296,7 @@ pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
             p.last_dir = cwd;
             Ok(p.clone())
         })?;
-        let env = gateway_env(&p)?;
+        let env = gateway_env(paths, &p)?;
         if !p.is_default() {
             create_private_dir(&p.config_dir)?;
         }
@@ -313,7 +315,7 @@ fn run_cli(mut c: Command) -> Error {
     }
 }
 
-fn terminal_script(p: &Profile, exe: &Path, claude_args: &[&str]) -> String {
+fn terminal_script(p: &Config, exe: &Path, claude_args: &[&str]) -> String {
     use crate::mac;
     let cd = p.last_dir.as_ref().filter(|d| d.is_dir()).map(|d| format!("cd {}\n", mac::sh(&d.to_string_lossy())));
     let args: String = claude_args.iter().map(|a| format!(" {a}")).collect();
@@ -325,7 +327,7 @@ fn terminal_script(p: &Profile, exe: &Path, claude_args: &[&str]) -> String {
 pub fn terminal(paths: &Paths, id: &str, claude_args: &[&str]) -> Result<()> {
     let store = Store::load(paths)?;
     let p = store.get(id)?;
-    gateway_env(p)?; // report a bad .env here rather than in a closing window
+    gateway_env(paths, p)?; // report a bad .env here rather than in a closing window
     let file = paths.run().join(format!("{id}.command"));
     create_private_dir(&paths.run())?;
     crate::mac::write_script(&file, &terminal_script(p, &std::env::current_exe()?, claude_args))?;
@@ -369,7 +371,7 @@ mod tests {
         let p = paths(d.path());
         let mut s = Store::load(&p).unwrap();
         for id in ["a", "b"] {
-            s.insert(profile(&p, id, id)).unwrap();
+            s.insert(config(&p, id, id)).unwrap();
         }
         let stray = |pid, id| procs::Proc { pid, app: p.apps(id).join("Claude X.app"), ..Default::default() };
         let open = [stray(1, "a"), stray(2, "b")];
@@ -382,7 +384,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let mut s = Store::load(&p).unwrap();
-        s.insert(profile(&p, "client", "Client")).unwrap();
+        s.insert(config(&p, "client", "Client")).unwrap();
         let open = [procs::Proc { pid: 1, app: p.claude_app.clone(), ..Default::default() }];
         let check = |s: &Store, open: &[procs::Proc], id| check_login(open, s, s.get(id).unwrap(), &p).map_err(|e| (e.code, e.detail));
         assert_eq!(check(&s, &open, "client"), Err(("login_first", "Claude".into())));
@@ -405,7 +407,7 @@ mod tests {
         // -n: the copies share Claude's bundle id, so a plain `open` could show one of them instead.
         assert_eq!(args(&c), ["/usr/bin/open", "-n", &claude]);
 
-        let x = profile(&p, "entreprise", "Entreprise");
+        let x = config(&p, "entreprise", "Entreprise");
         let copy = Path::new("/copies/Claude Entreprise.app");
         let c = desktop_command(&x, copy, true);
         let config = format!("CLAUDE_CONFIG_DIR={}", x.config_dir.display());
@@ -425,7 +427,7 @@ mod tests {
         let c = orca_command(&p, s.get("default").unwrap(), None);
         assert_eq!((args(&c), set(&c)), (vec!["/usr/bin/open".to_string(), orca], vec![]));
 
-        let x = profile(&p, "entreprise", "Entreprise");
+        let x = config(&p, "entreprise", "Entreprise");
         let env = GatewayEnv { base_url: "https://gw".into(), token: "SECRET".into(), model: Some("m1".into()) };
         let c = orca_command(&p, &x, Some(&env));
         let data = format!("--user-data-dir={}", p.orca_dir("entreprise").display());
@@ -479,7 +481,7 @@ mod tests {
         let c = cli_command(s.get("default").unwrap(), None, &["-p".into()]);
         assert_eq!((args(&c), set(&c)), (vec!["claude".to_string(), "-p".into()], vec![]));
 
-        let x = profile(&p, "entreprise", "Entreprise");
+        let x = config(&p, "entreprise", "Entreprise");
         let env = GatewayEnv { base_url: "https://gw".into(), token: "SECRET".into(), model: Some("m1".into()) };
         let c = cli_command(&x, Some(&env), &["-p".into(), "x".into()]);
         assert_eq!(args(&c), ["claude", "--model", "m1", "-p", "x"]);
@@ -495,7 +497,7 @@ mod tests {
         let dir = d.path().join("l'été $(touch X)");
         fs::create_dir(&dir).unwrap();
         let p = paths(d.path());
-        let mut x = profile(&p, "entreprise", "Entreprise");
+        let mut x = config(&p, "entreprise", "Entreprise");
         x.last_dir = Some(dir.clone());
         // echo stands in for the app.
         let file = d.path().join("s.command");

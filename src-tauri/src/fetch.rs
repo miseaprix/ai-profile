@@ -1,7 +1,7 @@
 //! Runs Claude Code and curl to read usage, and GitHub for new versions.
 use crate::envfile::GatewayEnv;
 use crate::launch::{clean_env, create_private_dir};
-use crate::profile::{Paths, Profile};
+use crate::profile::{Paths, Config};
 use crate::usage::{Fetched, month_reading, parse_claude, parse_gateway_page};
 use chrono::{Datelike, Local, TimeZone};
 use serde_json::Value;
@@ -29,7 +29,7 @@ pub fn find_claude(home: &Path, path: &OsStr) -> Option<PathBuf> {
 }
 
 /// Starts no session, loads no hook or MCP server, and sends nothing to the model.
-pub fn claude_command(exe: &Path, p: &Profile, paths: &Paths) -> Command {
+pub fn claude_command(exe: &Path, p: &Config, paths: &Paths) -> Command {
     let mut c = Command::new(exe);
     clean_env(&mut c);
     if !p.is_default() {
@@ -48,7 +48,7 @@ const REQUESTS: &str = r#"{"type":"control_request","request_id":"i","request":{
 {"type":"control_request","request_id":"u","request":{"subtype":"get_usage"}}
 "#;
 
-fn claude_usage(exe: &Path, p: &Profile, paths: &Paths, now: i64, limit: Duration) -> Fetched {
+fn claude_usage(exe: &Path, p: &Config, paths: &Paths, now: i64, limit: Duration) -> Fetched {
     let end = Instant::now() + limit;
     let command = || claude_command(exe, p, paths).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = create_private_dir(&paths.run()).and_then(|_| Ok(command()?)) else {
@@ -80,7 +80,7 @@ fn claude_usage(exe: &Path, p: &Profile, paths: &Paths, now: i64, limit: Duratio
     }
 }
 
-pub fn read_claude_usage(p: &Profile, paths: &Paths, now: i64) -> Fetched {
+pub fn read_claude_usage(p: &Config, paths: &Paths, now: i64) -> Fetched {
     match find_claude(&paths.home, &std::env::var_os("PATH").unwrap_or_default()) {
         Some(exe) => claude_usage(&exe, p, paths, now, Duration::from_secs(20)),
         None => unavailable("claude_not_found"),
@@ -186,7 +186,7 @@ mod tests {
     fn usage_of(script: &str, limit: Duration) -> Fetched {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        claude_usage(&fake(d.path(), script), &profile(&p, "pro", "Pro"), &p, NOW, limit)
+        claude_usage(&fake(d.path(), script), &config(&p, "pro", "Pro"), &p, NOW, limit)
     }
     const LIMIT: Duration = Duration::from_secs(20);
 
@@ -194,7 +194,7 @@ mod tests {
     fn claude_command_is_isolated() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        let c = claude_command(Path::new("/x/claude"), &profile(&p, "pro", "Pro"), &p);
+        let c = claude_command(Path::new("/x/claude"), &config(&p, "pro", "Pro"), &p);
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(args, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""]);
         let dir = |c: &Command| c.get_envs().find(|(k, _)| *k == "CLAUDE_CONFIG_DIR").and_then(|(_, v)| v.map(PathBuf::from));

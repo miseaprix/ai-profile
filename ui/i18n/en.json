@@ -207,5 +207,6 @@
   "cli_delete": "Delete",
   "cli_trash": "Move to trash",
   "cli_keep": "Keep",
-  "cli_confirm": "Continue? [y/N]"
+  "cli_confirm": "Continue? [y/N]",
+  "error.secret_missing": "This key is not stored in the profile. Enter it again: {detail}"
 }

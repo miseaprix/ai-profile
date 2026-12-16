@@ -1,6 +1,6 @@
 //! Which Claude Desktop instances are open, and on which data folder.
 use crate::error::{Error, Result};
-use crate::profile::{Paths, Profile, Store};
+use crate::profile::{Paths, Config, Store};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -36,7 +36,7 @@ pub fn list() -> Result<Vec<Proc>> {
     Ok(parse(&String::from_utf8_lossy(&out.stdout)))
 }
 
-pub fn running<'a>(procs: &'a [Proc], p: &Profile, paths: &Paths) -> Option<&'a Proc> {
+pub fn running<'a>(procs: &'a [Proc], p: &Config, paths: &Paths) -> Option<&'a Proc> {
     let dir = p.desktop_dir.as_ref()?;
     procs.iter().find(|x| match &x.data_dir {
         Some(d) => d == dir,
@@ -47,15 +47,15 @@ pub fn running<'a>(procs: &'a [Proc], p: &Profile, paths: &Paths) -> Option<&'a 
 /// Instances that do not run as their profile expects.
 /// Our copies opened without their options, on the default profile by mistake.
 pub fn strays<'a>(procs: &'a [Proc], store: &Store, paths: &Paths) -> Vec<(&'a Proc, String)> {
-    let mine = |x: &Proc, p: &Profile| {
+    let mine = |x: &Proc, p: &Config| {
         !p.is_default() && x.data_dir.is_none() && x.app.starts_with(paths.apps(&p.id))
     };
-    procs.iter().filter_map(|x| Some((x, store.profiles.iter().find(|p| mine(x, p))?.id.clone()))).collect()
+    procs.iter().filter_map(|x| Some((x, store.configs.iter().find(|p| mine(x, p))?.id.clone()))).collect()
 }
 
 /// Other running Claudes, by name: a sign-in link could open in any of them.
 pub fn others(procs: &[Proc], store: &Store, id: &str, paths: &Paths) -> Vec<String> {
-    let owner = |x: &Proc| store.profiles.iter().find(|p| running(std::slice::from_ref(x), p, paths).is_some());
+    let owner = |x: &Proc| store.configs.iter().find(|p| running(std::slice::from_ref(x), p, paths).is_some());
     let name = |x: &Proc| match owner(x) {
         Some(p) if p.id == id => None,
         Some(p) => Some(p.name.clone()),
@@ -86,7 +86,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let mut s = Store::load(&p).unwrap();
-        let x = profile(&p, "client", "Client");
+        let x = config(&p, "client", "Client");
         s.insert(x.clone()).unwrap();
         let procs = [
             Proc { pid: 1, app: p.claude_app.clone(), ..Proc::default() },
@@ -116,17 +116,17 @@ mod tests {
         assert_eq!(procs.iter().map(|x| x.pid).collect::<Vec<_>>(), [1, 3, 12345]);
 
         let mut s = Store::load(&p).unwrap();
-        let mut entreprise = profile(&p, "entreprise", "Entreprise");
+        let mut entreprise = config(&p, "entreprise", "Entreprise");
         entreprise.desktop_dir = Some(p.app_support.join("Claude-Gateway"));
-        let mut test = profile(&p, "test", "Test");
+        let mut test = config(&p, "test", "Test");
         test.desktop_dir = Some(p.app_support.join("Claude-Gateway-Test"));
-        let mut terminal_only = profile(&p, "ollama", "Ollama");
+        let mut terminal_only = config(&p, "ollama", "Ollama");
         terminal_only.desktop_dir = None;
         for x in [&entreprise, &test, &terminal_only] {
             s.insert(x.clone()).unwrap();
         }
 
-        let pid = |x: &Profile| running(&procs, x, &p).map(|r| r.pid);
+        let pid = |x: &Config| running(&procs, x, &p).map(|r| r.pid);
         assert_eq!(pid(s.get("default").unwrap()), Some(1));
         assert_eq!(pid(&entreprise), None);
         assert_eq!(pid(&test), Some(3));

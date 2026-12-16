@@ -1,7 +1,7 @@
 //! `ai-profile list | add | app | cli | remove`
 use crate::error::{Error, Result};
-use crate::manage::{self, GatewayInput, NewProfile};
-use crate::profile::{Color, Kind, Paths, Store};
+use crate::manage::{self, NewConfig, NewGateway, SecretChoice};
+use crate::profile::{Color, DEFAULT, Harness, Paths, Store};
 use crate::{envfile, gui, launch, procs};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -104,7 +104,7 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         Cmd::Help => println!("{}", t(s, "cli_usage")),
         Cmd::List => {
             let open = procs::list()?;
-            for p in Store::load(paths)?.profiles {
+            for p in Store::load(paths)?.configs {
                 let state = t(s, match (&p.desktop_dir, procs::running(&open, &p, paths)) {
                     (None, _) => "cli_terminal_only",
                     (_, Some(_)) => "cli_open",
@@ -120,14 +120,13 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
         Cmd::Add { id, name, gateway, color, badge, config, copy_from } => {
             // The file is read once: the app keeps its own copy of the address and key.
-            let gateway = gateway.map(|f| -> Result<GatewayInput> {
+            let gateway = gateway.map(|f| -> Result<NewGateway> {
                 let env = envfile::read_gateway_env(&f)?;
-                Ok(GatewayInput { base_url: env.base_url, token: env.token, model: env.model, budget_usd: envfile::budget(&f) })
+                Ok(NewGateway { base_url: env.base_url, secret: SecretChoice::New { name: id.clone(), key: env.token }, model: env.model, budget_usd: envfile::budget(&f) })
             });
             let gateway = gateway.transpose()?;
-            let kind = if gateway.is_some() { Kind::Gateway } else { Kind::Account };
             let badge = badge.map(std::fs::read).transpose()?;
-            let new = NewProfile { id: Some(id), name, kind, gateway, color, badge, copy_from, config_dir: config, isolate: false };
+            let new = NewConfig { id: Some(id), profile: DEFAULT.into(), harness: Harness::Claude, name, gateway, color, badge, copy_from, config_dir: config, isolate: false };
             println!("{}", manage::create(paths, new, &std::env::current_exe()?)?);
         }
         Cmd::Remove(id) => {
