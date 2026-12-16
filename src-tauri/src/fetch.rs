@@ -25,12 +25,13 @@ fn search_dirs(home: &Path, path: &OsStr) -> Vec<PathBuf> {
     std::env::split_paths(path).chain(usual).collect()
 }
 
+/// PATH, then the usual folders.
+pub fn search_path(home: &Path) -> Option<std::ffi::OsString> {
+    std::env::join_paths(search_dirs(home, &std::env::var_os("PATH").unwrap_or_default())).ok()
+}
+
 pub fn find(h: Harness, home: &Path, path: &OsStr) -> Option<PathBuf> {
-    let name = match h {
-        Harness::Claude => "claude",
-        Harness::Codex => "codex",
-    };
-    search_dirs(home, path).into_iter().map(|d| d.join(name)).find(|f| f.is_file())
+    search_dirs(home, path).into_iter().map(|d| d.join(h.name())).find(|f| f.is_file())
 }
 
 /// Starts no session, loads no hook or MCP server, and sends nothing to the model.
@@ -40,7 +41,7 @@ pub fn claude_command(exe: &Path, p: &Config, paths: &Paths) -> Command {
     if !p.is_default() {
         c.env("CLAUDE_CONFIG_DIR", &p.config_dir);
     }
-    if let Ok(path) = std::env::join_paths(search_dirs(&paths.home, &std::env::var_os("PATH").unwrap_or_default())) {
+    if let Some(path) = search_path(&paths.home) {
         c.env("PATH", path);
     }
     c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
@@ -230,7 +231,7 @@ pub(crate) mod tests {
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(args, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""]);
         let dir = |c: &Command| c.get_envs().find(|(k, _)| *k == "CLAUDE_CONFIG_DIR").and_then(|(_, v)| v.map(PathBuf::from));
-        assert_eq!(dir(&c), Some(p.home.join(".claude-pro")));
+        assert_eq!(dir(&c), Some(p.home.join(".ai-profile/default/claude-pro")));
         let store = crate::profile::Store::load(&p).unwrap();
         assert_eq!(dir(&claude_command(Path::new("/x/claude"), store.get("default").unwrap(), &p)), None);
     }

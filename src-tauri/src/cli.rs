@@ -2,7 +2,7 @@
 use crate::error::{Error, Result};
 use crate::manage::{self, NewConfig, NewGateway, SecretChoice};
 use crate::profile::{Color, DEFAULT, Harness, Paths, Store};
-use crate::{envfile, gui, launch, procs};
+use crate::{envfile, gui, launch, orca, procs};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -116,7 +116,7 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         Cmd::App(id) => {
             launch::desktop(paths, &id)?;
         }
-        Cmd::Orca(id) => launch::orca(paths, &id)?,
+        Cmd::Orca(id) => orca::open(paths, &id).map(drop)?,
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
         Cmd::Add { id, name, gateway, color, badge, config, copy_from } => {
             // The file is read once: the app keeps its own copy of the address and key.
@@ -141,7 +141,7 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
             let mut answer = String::new();
             std::io::stdin().read_line(&mut answer)?;
             if ["y", "yes", "o", "oui"].contains(&answer.trim().to_lowercase().as_str()) {
-                manage::remove(paths, &id, keep_data)?;
+                manage::remove(paths, &id, keep_data, &std::env::current_exe()?)?;
             }
         }
     }

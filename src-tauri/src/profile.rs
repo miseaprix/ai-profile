@@ -32,12 +32,15 @@ impl Paths {
         }
     }
 
-    /// Root folder of a new configuration.
-    pub fn config_dir(&self, harness: Harness, id: &str) -> PathBuf {
-        self.home.join(match harness {
-            Harness::Claude => format!(".claude-{id}"),
-            Harness::Codex => format!(".codex-{}", id.strip_suffix("-codex").unwrap_or(id)),
-        })
+    /// Everything a profile's harnesses keep, except the data of desktop apps.
+    pub fn profile_dir(&self, profile: &str) -> PathBuf {
+        self.home.join(".ai-profile").join(profile)
+    }
+    /// Root folder of a new configuration: `claude` for the first one of a harness, then `claude-<name>`.
+    pub fn config_dir(&self, profile: &str, harness: Harness, id: &str) -> PathBuf {
+        let name = harness.name();
+        let own = id.strip_prefix(profile).map_or(id, |rest| rest.trim_start_matches('-'));
+        self.profile_dir(profile).join(if own.is_empty() || own == name { name.into() } else { format!("{name}-{own}") })
     }
     /// Claude Desktop's data for a Claude configuration.
     pub fn desktop_dir(&self, id: &str) -> PathBuf {
@@ -50,7 +53,7 @@ impl Paths {
     /// What the app gives a profile's Orca. Outside Application Support: Orca's command
     /// setting is a command line, where a space would need quotes.
     pub fn tools(&self, profile: &str) -> PathBuf {
-        self.home.join(".ai-profile").join(profile)
+        self.profile_dir(profile).join("orca")
     }
     pub fn secret(&self, profile: &str, id: &str) -> PathBuf {
         self.root().join("secrets").join(profile).join(format!("{id}.key"))
@@ -93,6 +96,16 @@ impl Paths {
 pub enum Harness {
     Claude,
     Codex,
+}
+
+impl Harness {
+    /// Its command, and its folder in a profile.
+    pub fn name(self) -> &'static str {
+        match self {
+            Harness::Claude => "claude",
+            Harness::Codex => "codex",
+        }
+    }
 }
 
 /// How a configuration signs in: with the user's own account, or a gateway address and key.
@@ -450,7 +463,7 @@ pub mod testing {
             color: Color::Violet,
             icon_style: IconStyle::Color,
             desktop_dir: Some(paths.desktop_dir(id)),
-            config_dir: paths.config_dir(Harness::Claude, id),
+            config_dir: paths.config_dir(DEFAULT, Harness::Claude, id),
             imported: false,
             login_done: false,
             last_dir: None,
@@ -525,11 +538,14 @@ mod tests {
     fn folders_follow_the_harness() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        assert_eq!(p.config_dir(Harness::Claude, "compagnie"), p.home.join(".claude-compagnie"));
-        assert_eq!(p.config_dir(Harness::Codex, "compagnie-codex"), p.home.join(".codex-compagnie"));
-        assert_eq!(p.config_dir(Harness::Codex, "compagnie-essai"), p.home.join(".codex-compagnie-essai"));
+        let dir = |harness, id| p.config_dir("compagnie", harness, id).strip_prefix(p.home.join(".ai-profile/compagnie")).unwrap().display().to_string();
+        assert_eq!(dir(Harness::Claude, "compagnie"), "claude");
+        assert_eq!(dir(Harness::Codex, "compagnie-codex"), "codex");
+        assert_eq!(dir(Harness::Claude, "compagnie-essai"), "claude-essai");
+        assert_eq!(dir(Harness::Codex, "compagnie-essai"), "codex-essai");
+        assert_eq!(dir(Harness::Claude, "max"), "claude-max");
         assert_eq!(p.secret("compagnie", "cle"), p.root().join("secrets/compagnie/cle.key"));
-        assert_eq!(p.tools("compagnie"), p.home.join(".ai-profile/compagnie"));
+        assert_eq!(p.tools("compagnie"), p.home.join(".ai-profile/compagnie/orca"));
     }
 
     #[test]

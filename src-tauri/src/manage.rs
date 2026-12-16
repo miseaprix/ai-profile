@@ -2,7 +2,7 @@
 use crate::envfile::{GatewayEnv, check_url, plain};
 use crate::error::{Result, err};
 use crate::profile::{Color, Config, DEFAULT, Harness, IconStyle, Kind, Paths, Profile, Secret, Store, write_private};
-use crate::{codex, fetch, gateway, icon, launch, mac, procs, secrets};
+use crate::{codex, fetch, gateway, icon, launch, mac, orca, procs, secrets};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -102,7 +102,7 @@ fn free(base: String, taken: impl Fn(&str) -> bool) -> String {
 
 /// `compagnie` for a profile's first Claude, `compagnie-codex` for its first Codex, then `compagnie-<name>`.
 fn free_id(paths: &Paths, store: &Store, n: &NewConfig) -> String {
-    let taken = |id: &str| store.get(id).is_ok() || paths.desktop_dir(id).exists() || paths.config_dir(n.harness, id).exists();
+    let taken = |id: &str| store.get(id).is_ok() || paths.desktop_dir(id).exists() || paths.config_dir(&n.profile, n.harness, id).exists();
     let base = match (store.configs.iter().any(|c| c.profile == n.profile && c.harness == n.harness), n.harness) {
         (false, Harness::Claude) => n.profile.clone(),
         (false, Harness::Codex) => format!("{}-codex", n.profile),
@@ -113,7 +113,7 @@ fn free_id(paths: &Paths, store: &Store, n: &NewConfig) -> String {
 
 pub fn create_profile(paths: &Paths, name: &str) -> Result<String> {
     Store::update(paths, |store| {
-        let taken = |id: &str| store.profile(id).is_ok() || paths.orca_dir(id).exists() || paths.tools(id).exists();
+        let taken = |id: &str| store.profile(id).is_ok() || paths.orca_dir(id).exists() || paths.profile_dir(id).exists();
         let id = free(slug(name), taken);
         store.insert_profile(Profile { id: id.clone(), name: name.into(), secrets: vec![], orca_hooks: false })?;
         Ok(id)
@@ -180,7 +180,7 @@ pub fn create(paths: &Paths, mut n: NewConfig, exe: &Path) -> Result<String> {
         let id = n.id.take().unwrap_or_else(|| free_id(paths, store, &n));
         let desktop = paths.desktop_dir(&id);
         let chosen = n.config_dir.as_deref().map(str::trim).filter(|d| !d.is_empty());
-        let config = chosen.map(|d| chosen_config(paths, d)).transpose()?.unwrap_or_else(|| paths.config_dir(n.harness, &id));
+        let config = chosen.map(|d| chosen_config(paths, d)).transpose()?.unwrap_or_else(|| paths.config_dir(&n.profile, n.harness, &id));
         // A folder picked by hand may already hold a sign-in, history or settings: left as it is.
         let shared = chosen.is_some() && config.exists();
         let isolated = n.isolate && claude;
@@ -229,7 +229,8 @@ pub fn create(paths: &Paths, mut n: NewConfig, exe: &Path) -> Result<String> {
         let finish = |store: &mut Store| {
             store.insert(c.clone())?;
             if !claude {
-                return write_provider(store, &c);
+                write_provider(store, &c)?;
+                return orca::write_wrapper(paths, store, &c.profile, exe);
             }
             write_icon(paths, &c, n.badge.as_deref())?;
             mac::write_launcher(paths, &c, exe)?;
@@ -485,27 +486,51 @@ fn plan(paths: &Paths, store: &Store, going: &[&Config], mut data: Vec<PathBuf>,
     Ok(Removal { delete, trash, keep })
 }
 
-pub fn remove(paths: &Paths, id: &str, keep_data: bool) -> Result<()> {
+pub fn remove(paths: &Paths, id: &str, keep_data: bool, exe: &Path) -> Result<()> {
     let _opening = paths.lock(id)?;
     Store::update(paths, |store| {
         let plan = plan_removal(paths, store, id, keep_data)?;
-        remove_configs(paths, store, &[id.into()], &plan)
+        let p = store.get(id)?;
+        let profile = p.profile.clone();
+        if p.main {
+            orca_is_closed(paths, store, &profile)?;
+        }
+        remove_configs(paths, store, &[id.into()], &plan)?;
+        orca::write_wrapper(paths, store, &profile, exe)
     })
 }
 
-pub fn remove_profile(paths: &Paths, id: &str, keep_data: bool) -> Result<()> {
+pub fn remove_profile(paths: &Paths, id: &str, keep_data: bool, exe: &Path) -> Result<()> {
     let ids = |s: &Store| s.configs.iter().filter(|c| c.profile == id).map(|c| c.id.clone()).collect::<Vec<_>>();
     let _opening = ids(&Store::load(paths)?).iter().map(|x| paths.lock(x)).collect::<Result<Vec<_>>>()?;
     Store::update(paths, |store| {
         let plan = plan_profile_removal(paths, store, id, keep_data)?;
+        orca_is_closed(paths, store, id)?;
         let ids = ids(store);
         remove_configs(paths, store, &ids, &plan)?;
+        orca::write_wrapper(paths, store, id, exe)?;
         let keys = paths.root().join("secrets").join(id);
         if keys.exists() {
             fs::remove_dir_all(keys)?;
         }
+        // Only when empty: it can hold kept data.
+        let _ = fs::remove_dir(paths.profile_dir(id));
         store.profiles.retain(|p| p.id != id);
         Ok(())
+    })
+}
+
+fn orca_is_closed(paths: &Paths, store: &Store, profile: &str) -> Result<()> {
+    if orca::running(paths, profile)? { err("running", format!("Orca {}", store.profile(profile)?.name)) } else { Ok(()) }
+}
+
+/// The configuration the profile's Orca uses for its harness. An open Orca keeps its Claude
+/// until it is started again; Codex follows at its next launch.
+pub fn set_main(paths: &Paths, id: &str, exe: &Path) -> Result<()> {
+    Store::update(paths, |store| {
+        store.set_main(id)?;
+        let profile = store.get(id)?.profile.clone();
+        orca::write_wrapper(paths, store, &profile, exe)
     })
 }
 
@@ -577,9 +602,7 @@ mod tests {
     fn create_never_adopts_an_existing_folder() {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
-        for x in [".claude-secrets", ".claude-default-secrets"] {
-            fs::create_dir(p.home.join(x)).unwrap();
-        }
+        fs::create_dir_all(p.home.join(".ai-profile/default/claude-secrets")).unwrap();
         assert_eq!(create(&p, new(Some("secrets"), "S"), Path::new(EXE)).unwrap_err().code, "dir_exists");
         assert_eq!(Store::load(&p).unwrap().configs.len(), 2);
         assert_eq!(create(&p, new(None, "Secrets"), Path::new(EXE)).unwrap(), "default-secrets-2");
@@ -621,12 +644,12 @@ mod tests {
         fs::create_dir_all(p.home.join(".claude")).unwrap();
         fs::write(p.home.join(".claude/CLAUDE.md"), "perso").unwrap();
         create(&p, new(Some("pro"), "Pro"), Path::new(EXE)).unwrap();
-        fs::create_dir_all(p.home.join(".claude-pro")).unwrap();
-        fs::write(p.home.join(".claude-pro/CLAUDE.md"), "pro").unwrap();
+        fs::create_dir_all(p.home.join(".ai-profile/default/claude-pro")).unwrap();
+        fs::write(p.home.join(".ai-profile/default/claude-pro/CLAUDE.md"), "pro").unwrap();
         let mut n = new(Some("pro2"), "Pro 2");
         n.copy_from = Some("pro".into());
         create(&p, n, Path::new(EXE)).unwrap();
-        assert_eq!(fs::read_to_string(p.home.join(".claude-pro2/CLAUDE.md")).unwrap(), "pro");
+        assert_eq!(fs::read_to_string(p.home.join(".ai-profile/default/claude-pro2/CLAUDE.md")).unwrap(), "pro");
         let mut n = new(Some("x"), "X");
         n.copy_from = Some("nope".into());
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "not_found");
@@ -664,7 +687,7 @@ mod tests {
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "launcher_exists");
         let s = Store::load(&p).unwrap();
         assert_eq!((s.configs.len(), s.profiles[0].secrets.len(), p.secret(DEFAULT, "gw").exists()), (2, 0, false));
-        assert!(!p.home.join(".claude-default-gw").exists() && !p.home.join(".claude-default-taken").exists());
+        assert!(!p.home.join(".ai-profile/default/claude-gw").exists() && !p.home.join(".ai-profile/default/claude-taken").exists());
     }
 
     #[test]
@@ -753,7 +776,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         let id = create(&p, new(None, "Client"), Path::new(EXE)).unwrap();
-        let data = [p.home.join(".claude-default-client"), p.app_support.join("Claude-Profile-default-client"), p.app_support.join("Claude-Profile-default-client-3p")];
+        let data = [p.home.join(".ai-profile/default/claude-client"), p.app_support.join("Claude-Profile-default-client"), p.app_support.join("Claude-Profile-default-client-3p")];
         data.iter().for_each(|x| fs::create_dir_all(x).unwrap());
         fs::create_dir_all(p.apps(&id)).unwrap();
         let s = Store::load(&p).unwrap();
@@ -766,7 +789,7 @@ mod tests {
         rename(&p, &id, "Client B", Path::new(EXE)).unwrap();
         assert!(mac::launcher_path(&p, "Client B").exists() && !mac::launcher_path(&p, "Client").exists());
 
-        remove(&p, &id, true).unwrap();
+        remove(&p, &id, true, Path::new(EXE)).unwrap();
         assert!(data.iter().all(|x| x.exists()));
         assert!(!mac::launcher_path(&p, "Client B").exists() && !p.apps(&id).exists());
         assert_eq!(Store::load(&p).unwrap().configs.len(), 2);
@@ -797,7 +820,7 @@ mod tests {
         let c = s.get("compagnie-codex").unwrap();
         assert_eq!((&c.desktop_dir, c.secret.as_deref(), c.main), (&None, Some("gw"), true));
         assert!(!s.get("compagnie-essai").unwrap().main);
-        let toml = fs::read_to_string(p.home.join(".codex-compagnie/config.toml")).unwrap();
+        let toml = fs::read_to_string(p.home.join(".ai-profile/compagnie/codex/config.toml")).unwrap();
         assert!(toml.contains(&format!("{url}/v1")) && toml.contains("gpt-5.4") && toml.contains("\"Gw\"") && !toml.contains("SECRET"), "{toml}");
         assert!(!mac::launcher_path(&p, "Codex Compagnie").exists() && !p.desktop_dir("compagnie-codex").exists());
         assert_eq!(fs::read_dir(p.root().join("secrets/compagnie")).unwrap().count(), 1);
@@ -811,7 +834,7 @@ mod tests {
         let url = serve(vec![(404, "{}")]);
         let n = NewConfig { gateway: gateway(&url, "k"), ..of("compagnie", Harness::Codex, "Codex Compagnie") };
         assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "no_responses");
-        assert!(!p.home.join(".codex-compagnie").exists() && !p.root().join("secrets").exists());
+        assert!(!p.home.join(".ai-profile/compagnie/codex").exists() && !p.root().join("secrets").exists());
         let s = Store::load(&p).unwrap();
         assert_eq!((s.configs.len(), s.profile("compagnie").unwrap().secrets.len()), (2, 0));
     }
@@ -844,7 +867,7 @@ mod tests {
         create(&p, NewConfig { gateway: existing(&serve(vec![(400, "{}")]), "gw"), ..of("compagnie", Harness::Codex, "B") }, Path::new(EXE)).unwrap();
         let url = serve(vec![(400, "{}"), (404, "{}")]);
         set_connection(&p, "compagnie-codex", &url, Some("m2")).unwrap();
-        let toml = || fs::read_to_string(p.home.join(".codex-compagnie/config.toml")).unwrap();
+        let toml = || fs::read_to_string(p.home.join(".ai-profile/compagnie/codex/config.toml")).unwrap();
         assert!(toml().contains(&url) && toml().contains("m2"));
         let before = (toml(), Store::load(&p).unwrap());
         assert_eq!(set_connection(&p, "compagnie-codex", &url, Some("m3")).unwrap_err().code, "no_responses");
@@ -865,10 +888,10 @@ mod tests {
         let p = paths(d.path());
         create_profile(&p, "Compagnie").unwrap();
         create(&p, of("compagnie", Harness::Claude, "Production"), Path::new(EXE)).unwrap();
-        put(p.home.join(".claude-compagnie/plugins/x/plugin.json"), "{}");
+        put(p.home.join(".ai-profile/compagnie/claude/plugins/x/plugin.json"), "{}");
         let id = create(&p, NewConfig { copy_from: Some("compagnie".into()), ..of("compagnie", Harness::Claude, "Essai") }, Path::new(EXE)).unwrap();
         assert_eq!(id, "compagnie-essai");
-        assert!(!p.home.join(".claude-compagnie-essai/plugins").exists());
+        assert!(!p.home.join(".ai-profile/compagnie/claude-essai/plugins").exists());
     }
 
     #[test]
@@ -893,7 +916,7 @@ mod tests {
         create(&p, NewConfig { gateway: gateway("https://gw.test", "k"), ..of("compagnie", Harness::Claude, "A") }, Path::new(EXE)).unwrap();
         create(&p, of("compagnie", Harness::Codex, "B"), Path::new(EXE)).unwrap();
         create(&p, NewConfig { config_dir: Some("~/mine".into()), ..of("compagnie", Harness::Claude, "C") }, Path::new(EXE)).unwrap();
-        let (claude, codex, orca, keys, tools) = (p.home.join(".claude-compagnie"), p.home.join(".codex-compagnie"), p.orca_dir("compagnie"), p.root().join("secrets/compagnie"), p.tools("compagnie"));
+        let (claude, codex, orca, keys, tools) = (p.home.join(".ai-profile/compagnie/claude"), p.home.join(".ai-profile/compagnie/codex"), p.orca_dir("compagnie"), p.root().join("secrets/compagnie"), p.tools("compagnie"));
         for x in [&claude, &codex, &orca, &tools] {
             fs::create_dir_all(x).unwrap();
         }
@@ -910,7 +933,7 @@ mod tests {
         shared.insert(Config { config_dir: claude.join("sub"), ..config(&p, "other", "Other") }).unwrap();
         assert_eq!(plan_profile_removal(&p, &shared, "compagnie", false).unwrap_err().code, "dir_protected");
 
-        remove_profile(&p, "compagnie", true).unwrap();
+        remove_profile(&p, "compagnie", true, Path::new(EXE)).unwrap();
         assert!([&claude, &codex, &orca, &tools].iter().all(|x| x.exists()) && !keys.exists() && !mac::launcher_path(&p, "A").exists());
         let s = Store::load(&p).unwrap();
         assert_eq!((s.profiles.len(), s.configs.len()), (1, 2));
@@ -924,9 +947,27 @@ mod tests {
         for name in ["A", "B"] {
             create(&p, of("compagnie", Harness::Claude, name), Path::new(EXE)).unwrap();
         }
-        remove(&p, "compagnie", true).unwrap();
+        remove(&p, "compagnie", true, Path::new(EXE)).unwrap();
         let s = Store::load(&p).unwrap();
         assert_eq!(s.main("compagnie", Harness::Claude).unwrap().id, "compagnie-b");
         assert!(s.main("default", Harness::Claude).unwrap().is_default());
+    }
+
+    #[test]
+    fn orca_script_follows_the_main_codex() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        create_profile(&p, "Compagnie").unwrap();
+        for name in ["A", "B"] {
+            create(&p, of("compagnie", Harness::Codex, name), Path::new(EXE)).unwrap();
+        }
+        let script = || fs::read_to_string(orca::wrapper(&p, "compagnie")).unwrap_or_default();
+        assert!(script().contains(" cli compagnie-codex "), "{}", script());
+        set_main(&p, "compagnie-b", Path::new(EXE)).unwrap();
+        assert!(script().contains(" cli compagnie-b "));
+        remove(&p, "compagnie-b", true, Path::new(EXE)).unwrap();
+        assert!(script().contains(" cli compagnie-codex "));
+        remove(&p, "compagnie-codex", true, Path::new(EXE)).unwrap();
+        assert_eq!(script(), "");
     }
 }

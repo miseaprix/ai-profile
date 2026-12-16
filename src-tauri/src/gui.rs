@@ -105,7 +105,7 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
         running: procs::running(&open, &p, &paths).is_some(),
         icon: std::fs::read(paths.small_icon(&p.id)).ok().map(|b| data_url(&b)),
         first_run: launch::needs_login(&p),
-        orca: orca_installed && launch::orca_uses_claude(&paths, &p.id),
+        orca: orca_installed,
         profile: p,
     });
     Ok(State {
@@ -126,7 +126,7 @@ fn open_desktop(app: AppHandle, paths: P, id: String) -> Result<()> {
 
 #[tauri::command(async)]
 fn open_orca(paths: P, id: String) -> Result<()> {
-    launch::orca(&paths, &id)
+    crate::orca::open(&paths, &id).map(drop)
 }
 
 #[tauri::command(async)]
@@ -222,7 +222,7 @@ fn removal_plan(paths: P, id: String, keep_data: bool) -> Result<Removal> {
 
 #[tauri::command(async)]
 fn remove(app: AppHandle, paths: P, id: String, keep_data: bool) -> Result<()> {
-    manage::remove(&paths, &id, keep_data)?;
+    manage::remove(&paths, &id, keep_data, &exe()?)?;
     changed(&app)
 }
 

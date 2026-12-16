@@ -48,7 +48,7 @@
   "config_dir": "Dossier de configuration",
   "folder_pick": "Choisir…",
   "folder_clear": "Par défaut",
-  "folder_default": "Nouveau dossier ~/.claude-<profil>",
+  "folder_default": "Nouveau dossier dans ~/.ai-profile/<profil>",
   "config_dir_help": "Facultatif. Sur macOS, **Cmd+Maj+.** affiche les dossiers cachés comme .claude-compagnie.",
   "config_why": "Pourquoi choisir un autre dossier ?",
   "config_what": "Ce dossier contient **tout l'environnement Claude Code** du profil :",
@@ -125,7 +125,7 @@
   "error.settings_invalid": "Ce settings.json est illisible, il n'a pas été modifié. Corrige-le ou crée le profil sans l'isoler : {detail}",
   "error.dir_exists": "Ce dossier existe déjà. Choisis un autre nom : {detail}",
   "error.default_protected": "Le profil par défaut ne peut pas être supprimé.{detail}",
-  "error.running": "Quitte d'abord {detail}, puis réessaie.",
+  "error.running": "Quitte d’abord cette application : {detail}",
   "error.dir_protected": "Ce dossier est protégé ou partagé : {detail}. Garde les données pour supprimer le profil.",
   "error.trash_failed": "Mise à la corbeille impossible. Le profil est gardé : {detail}",
   "error.login_first": "Première connexion : le lien peut s'ouvrir dans un autre Claude. Quitte d'abord : {detail}",
@@ -210,7 +210,8 @@
   "cli_confirm": "Continuer ? [o/N]",
   "error.secret_missing": "Cette clé n’est pas enregistrée dans le profil. Saisis-la de nouveau : {detail}",
   "error.codex_not_found": "La commande « codex » est introuvable{detail}",
-  "error.codex_config_invalid": "Ce config.toml est illisible, il n’a pas été modifié : {detail}",
+  "error.codex_config_invalid": "Ce fichier de Codex est illisible, il n’a pas été modifié : {detail}",
   "error.no_responses": "Cette passerelle ne propose pas l’API Responses (/v1/responses), dont Codex a besoin.{detail}",
-  "error.no_models": "La passerelle n’a donné aucune liste de modèles. Vérifie l’adresse et la clé, ou saisis le nom du modèle.{detail}"
+  "error.no_models": "La passerelle n’a donné aucune liste de modèles. Vérifie l’adresse et la clé, ou saisis le nom du modèle.{detail}",
+  "error.orca_hooks_missing": "Orca n’a pas encore installé ses hooks Codex. Ouvre une fois ton Orca habituel, puis réessaie.{detail}"
 }

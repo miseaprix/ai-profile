@@ -17,6 +17,23 @@ Le contrôle est fin : un plugin installé dans un profil d'essai n'apparaît ja
   - passerelle ou clé d'API : une adresse, un secret du profil, éventuellement un modèle.
 - Un profil peut avoir plusieurs configurations du même harnais, par exemple une avec un plugin et une sans.
 
+## Dossiers
+
+Tout ce que les harnais d'un profil gardent est au même endroit :
+
+```
+~/.ai-profile/
+  compagnie/
+    claude/          première configuration Claude (CLAUDE_CONFIG_DIR)
+    claude-essai/    une autre, nommée « Essai »
+    codex/           première configuration Codex (CODEX_HOME)
+    orca/            script Codex donné à l'Orca du profil
+```
+
+- Le profil par défaut garde `~/.claude` et `~/.codex` ; ses autres configurations vont dans `~/.ai-profile/default/`.
+- Un dossier existant peut être choisi à la place. Il reste où il est, et n'est pas supprimé avec le profil. C'est le cas des profils repris de claude-profile.
+- Les données de Claude Desktop et d'Orca restent dans `~/Library/Application Support`, où ces applications les rangent. Les clés sont dans `~/Library/Application Support/ai-profile/secrets/`, pour qu'une sauvegarde ou un dépôt de `~/.ai-profile` ne les contienne pas.
+
 ## Harnais pris en charge
 
 | Harnais | Dossier racine | Passerelle ou clé |
@@ -44,7 +61,7 @@ Un Orca par profil, lancé avec `--user-data-dir` sur un dossier propre au profi
 
 **Codex** : Orca ne respecte pas `CODEX_HOME`. Il lance Codex sur son propre miroir, construit à partir de `~/.codex`, connexion comprise. Pour qu'il tourne sur le dossier du profil :
 
-1. AI Profile écrit pour chaque profil un script `codex` qui lance la configuration Codex principale du profil : AI Profile fixe `CODEX_HOME`, lit la clé et démarre le vrai `codex`. La clé ne passe donc pas par Orca, et une clé changée vaut dès le lancement suivant de Codex.
+1. AI Profile écrit pour chaque profil un script `~/.ai-profile/<profil>/orca/codex` qui lance la configuration Codex principale du profil : AI Profile fixe `CODEX_HOME`, lit la clé et démarre le vrai `codex`. La clé ne passe donc pas par Orca, et une clé changée vaut dès le lancement suivant de Codex.
 2. AI Profile règle l'Orca du profil pour lancer ce script (`agentCmdOverrides.codex`) et pour ne pas approuver lui-même les dossiers (`agentWorkspaceTrustEnabled: false`). Sans ce second réglage, Orca ajoute une autorisation par projet dans `~/.codex/config.toml`.
    - Orca jamais ouvert pour ce profil : les réglages sont fournis dans `orca-data.json`, qu'Orca reprend à son premier lancement.
    - Orca déjà ouvert une fois : les réglages sont écrits dans sa base `profile-state.db`, Orca fermé, avec la somme SHA-256 et la révision qu'Orca vérifie au démarrage.
@@ -54,7 +71,7 @@ Avec la commande en place, Codex tourne sur le dossier du profil en terminal com
 
 En terminal, Orca n'affiche plus l'état de Codex (en cours, en attente) : ses hooks Codex sont dans `~/.codex/hooks.json`. Une option par profil copie ces hooks dans le dossier Codex du profil ; elle est désactivée par défaut.
 
-**Configuration principale** : l'Orca d'un profil reçoit une seule configuration par harnais, celle que le profil désigne comme principale. Les autres se lancent hors d'Orca. Sans configuration Claude, l'Orca du profil reçoit un dossier Claude vide, pour ne pas retomber sur `~/.claude`. Sans configuration Codex, AI Profile prévient que Codex y utiliserait `~/.codex`.
+**Configuration principale** : l'Orca d'un profil reçoit une seule configuration par harnais, celle que le profil désigne comme principale. Les autres se lancent hors d'Orca. Sans configuration Claude, l'Orca du profil reçoit un dossier Claude vide (`~/.ai-profile/<profil>/orca/claude`), pour ne pas retomber sur `~/.claude`. Sans configuration Codex, AI Profile prévient que Codex y utiliserait `~/.codex`.
 
 ## Codex sur une passerelle
 

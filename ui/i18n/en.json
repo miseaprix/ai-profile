@@ -48,7 +48,7 @@
   "config_dir": "Configuration folder",
   "folder_pick": "Choose…",
   "folder_clear": "Default",
-  "folder_default": "New ~/.claude-<profile> folder",
+  "folder_default": "New folder in ~/.ai-profile/<profile>",
   "config_dir_help": "Optional. On macOS, **Cmd+Shift+.** shows hidden folders such as .claude-work.",
   "config_why": "Why choose another folder?",
   "config_what": "This folder holds **the whole Claude Code environment** of the profile:",
@@ -125,7 +125,7 @@
   "error.settings_invalid": "This settings.json cannot be read, it was left untouched. Fix it, or create the profile without isolating it: {detail}",
   "error.dir_exists": "This folder already exists. Choose another name: {detail}",
   "error.default_protected": "The default profile cannot be removed.{detail}",
-  "error.running": "Quit {detail} first, then try again.",
+  "error.running": "Quit this app first: {detail}",
   "error.dir_protected": "This folder is protected or shared: {detail}. Keep the data to remove the profile.",
   "error.trash_failed": "Moving to the trash failed. The profile was kept: {detail}",
   "error.login_first": "First sign-in: the link can open in another Claude. Quit these first: {detail}",
@@ -210,7 +210,8 @@
   "cli_confirm": "Continue? [y/N]",
   "error.secret_missing": "This key is not stored in the profile. Enter it again: {detail}",
   "error.codex_not_found": "The 'codex' command was not found in PATH{detail}",
-  "error.codex_config_invalid": "This config.toml cannot be read, it was left untouched: {detail}",
+  "error.codex_config_invalid": "This Codex file cannot be read, it was left untouched: {detail}",
   "error.no_responses": "This gateway does not offer the Responses API (/v1/responses), which Codex needs.{detail}",
-  "error.no_models": "The gateway gave no list of models. Check the address and the key, or type the model's name.{detail}"
+  "error.no_models": "The gateway gave no list of models. Check the address and the key, or type the model's name.{detail}",
+  "error.orca_hooks_missing": "Orca has not installed its Codex hooks yet. Open your usual Orca once, then try again.{detail}"
 }

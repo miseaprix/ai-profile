@@ -88,7 +88,7 @@ mod tests {
         let usual = command(s.get(DEFAULT_CODEX).unwrap(), None, &["-p".into()]);
         assert_eq!((args(&usual), set(&usual)), (vec!["codex".to_string(), "-p".into()], vec![]));
 
-        let c = Config { harness: Harness::Codex, config_dir: p.config_dir(Harness::Codex, "compagnie-codex"), ..config(&p, "compagnie-codex", "Compagnie Codex") };
+        let c = Config { harness: Harness::Codex, config_dir: p.config_dir("compagnie", Harness::Codex, "compagnie-codex"), ..config(&p, "compagnie-codex", "Compagnie Codex") };
         let env = GatewayEnv { base_url: "https://gw".into(), token: "SECRET".into(), model: Some("m1".into()) };
         let got = command(&c, Some(&env), &["login".into()]);
         assert_eq!(args(&got), ["codex", "login"]);

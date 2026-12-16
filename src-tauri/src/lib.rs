@@ -11,6 +11,7 @@ pub mod launch;
 pub mod mac;
 pub mod manage;
 pub mod notify;
+pub mod orca;
 pub mod procs;
 pub mod profile;
 pub mod usage;

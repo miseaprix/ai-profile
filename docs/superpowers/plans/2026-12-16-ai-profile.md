@@ -142,9 +142,9 @@ impl Store {
 }
 impl Config { pub fn is_default(&self) -> bool }               // id "default" ou "default-codex"
 impl Paths {
-    pub fn config_dir(&self, h: Harness, id: &str) -> PathBuf; // ~/.claude-<id> ; ~/.codex-<id sans "-codex" final>
+    pub fn config_dir(&self, profile: &str, h: Harness, id: &str) -> PathBuf; // ~/.ai-profile/<profil>/claude, codex, claude-<nom>…
     pub fn secret(&self, profile: &str, id: &str) -> PathBuf;  // root/secrets/<profile>/<id>.key
-    pub fn tools(&self, profile: &str) -> PathBuf;             // ~/.ai-profile/<profile>
+    pub fn tools(&self, profile: &str) -> PathBuf;             // ~/.ai-profile/<profile>/orca
 }
 // secrets.rs
 pub fn write(paths: &Paths, profile: &str, id: &str, key: &str) -> Result<()>;
@@ -181,7 +181,7 @@ Les noms de configuration restent uniques dans toute l'app : ils nomment les cop
     // mode 0o600 ; clé vide, avec espace ou guillemet -> "gateway_token"
 }
 #[test] fn codex_folder_name() {
-    assert_eq!(p.config_dir(Harness::Codex, "compagnie-codex"), p.home.join(".codex-compagnie"));
+    assert_eq!(p.config_dir("compagnie", Harness::Codex, "compagnie-codex"), p.home.join(".ai-profile/compagnie/codex"));
 }
 ```
 
@@ -315,7 +315,7 @@ Id d'une configuration : `<profil>` pour la première Claude, `<profil>-codex` p
 ```rust
 pub enum CodexState { Missing, Todo, Ready }   // serde lowercase
 pub fn open(paths: &Paths, profile: &str) -> Result<()>;
-pub fn wrapper(paths: &Paths, profile: &str) -> PathBuf;          // ~/.ai-profile/<profil>/codex
+pub fn wrapper(paths: &Paths, profile: &str) -> PathBuf;          // ~/.ai-profile/<profil>/orca/codex
 pub fn write_wrapper(paths: &Paths, s: &Store, profile: &str, exe: &Path) -> Result<()>;
 pub fn codex_state(paths: &Paths, s: &Store, profile: &str) -> CodexState;
 pub fn set_hooks(paths: &Paths, profile: &str, on: bool) -> Result<()>;
@@ -328,7 +328,7 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 ```rust
 #[test] fn orca_gets_the_main_claude_config() {
     // deux Claude : CLAUDE_CONFIG_DIR et ANTHROPIC_* viennent de la principale
-    // sans config Claude : CLAUDE_CONFIG_DIR == ~/.ai-profile/<profil>/claude, jamais absent
+    // sans config Claude : CLAUDE_CONFIG_DIR == ~/.ai-profile/<profil>/orca/claude, jamais absent
     // profil default : `open Orca.app`, sans variable
 }
 #[test] fn wrapper_runs_the_main_codex_config() {

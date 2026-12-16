@@ -1,8 +1,8 @@
-//! Opens a profile, in Claude Desktop or in a terminal.
+//! Opens a configuration, in Claude Desktop or in a terminal.
 use crate::envfile::GatewayEnv;
 use crate::error::{Error, Result, err};
 use crate::profile::{DEFAULT, Harness, Kind, Paths, Config, Store};
-use crate::{codex, gateway, mac, procs, secrets};
+use crate::{codex, fetch, gateway, mac, procs, secrets};
 use std::ffi::OsString;
 use std::fs;
 use std::io::IsTerminal;
@@ -113,7 +113,7 @@ fn wait_until(seconds: u64, done: impl Fn(&[procs::Proc]) -> bool) -> Result<boo
     }
 }
 
-fn run_open(mut c: Command) -> Result<()> {
+pub fn run_open(mut c: Command) -> Result<()> {
     let out = c.output()?;
     if out.status.success() { Ok(()) } else { err("open_failed", String::from_utf8_lossy(&out.stderr).trim()) }
 }
@@ -171,82 +171,6 @@ pub fn desktop(paths: &Paths, id: &str) -> Result<Opened> {
         })?;
     }
     Ok(Opened::Launched)
-}
-
-/// Orca on the profile's Claude Code folder, in an Orca of its own like Claude Desktop.
-/// The default profile opens the user's usual Orca. Orca keeps one instance per data folder,
-/// so starting it again brings the running one to the front.
-pub fn orca_command(paths: &Paths, p: &Config, env: Option<&GatewayEnv>) -> Command {
-    // Started directly rather than through `open`, so the gateway key stays out of arguments.
-    let mut c = Command::new(if p.is_default() { "/usr/bin/open".into() } else { paths.orca_app.join("Contents/MacOS/Orca") });
-    clean_env(&mut c);
-    // Started from an Orca terminal, its own variables would tie the new Orca to that one.
-    for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("ORCA_")) {
-        c.env_remove(k);
-    }
-    if p.is_default() {
-        c.arg(&paths.orca_app);
-        return c;
-    }
-    c.arg(assignment("--user-data-dir", &paths.orca_dir(&p.id)));
-    c.env("CLAUDE_CONFIG_DIR", &p.config_dir);
-    if let Some(env) = env {
-        c.env("ANTHROPIC_BASE_URL", &env.base_url).env("ANTHROPIC_AUTH_TOKEN", &env.token);
-        if let Some(model) = &env.model {
-            c.env("ANTHROPIC_MODEL", model);
-        }
-    }
-    c
-}
-
-/// Orca starts Claude by default: its setting says "claude" (alone or as agent teams), or nothing, which means the
-/// first agent found, Claude when installed. The profile's own Orca decides once opened,
-/// the user's usual Orca before that. Read from Orca's own files, which are not a public
-/// format: when they cannot be read, the answer is yes, so an Orca update cannot hide it.
-pub fn orca_uses_claude(paths: &Paths, id: &str) -> bool {
-    let own = paths.orca_dir(id);
-    let data = if id != DEFAULT && own.exists() { own } else { paths.app_support.join("Orca") };
-    orca_default_agent(&data).is_none_or(|a| ["claude", "claude-agent-teams"].contains(&a.as_str()))
-}
-
-fn orca_default_agent(data: &Path) -> Option<String> {
-    let db = data.join("profiles/local-default/profile-state.db");
-    if !db.exists() {
-        return None;
-    }
-    let sql = "select json_extract(payload, '$.defaultTuiAgent') from profile_state_documents where domain = 'settings'";
-    let read = |target: &std::ffi::OsStr, readonly: bool| -> Option<String> {
-        let mut c = Command::new("/usr/bin/sqlite3");
-        if readonly {
-            c.arg("-readonly");
-        }
-        let out = c.arg(target).arg(sql).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-    };
-    // Orca closed: no -shm file, so read-only fails, and nothing writes: read it as it stands.
-    let path = db.to_string_lossy().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
-    let agent = read(db.as_os_str(), true).or_else(|| read(format!("file:{path}?immutable=1").as_ref(), false))?;
-    (!agent.is_empty()).then_some(agent)
-}
-
-pub fn orca(paths: &Paths, id: &str) -> Result<()> {
-    if !paths.orca_app.exists() {
-        return err("orca_missing", paths.orca_app.display());
-    }
-    let p = Store::load(paths)?.get(id)?.clone();
-    let env = gateway_env(paths, &p)?;
-    if !p.is_default() {
-        create_private_dir(&p.config_dir)?;
-    }
-    let mut c = orca_command(paths, &p, env.as_ref());
-    if p.is_default() {
-        return run_open(c);
-    }
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-    // Its own process group: Orca outlives this app and ignores its Ctrl+C.
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    c.spawn().map(drop).or_else(|e| err("open_failed", e))
 }
 
 /// Quits a profile's Claude. Never the default profile: that one is the user's.
@@ -308,7 +232,12 @@ pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
         if !p.is_default() {
             create_private_dir(&p.config_dir)?;
         }
-        Ok(cli_command(&p, env.as_ref(), args))
+        let mut c = cli_command(&p, env.as_ref(), args);
+        // Started by an app, PATH lacks the folders the harness and its runtime are in.
+        if let Some(path) = fetch::search_path(&paths.home) {
+            c.env("PATH", path);
+        }
+        Ok(c)
     };
     match run() {
         Ok(c) => run_cli(c),
@@ -425,61 +354,6 @@ mod tests {
         // Already open: same command without -n, so it stays right even if Claude quits meanwhile.
         let c = desktop_command(&x, copy, false);
         assert_eq!(args(&c), ["/usr/bin/open", "--env", &config, "/copies/Claude Entreprise.app", "--args", &data]);
-    }
-
-    #[test]
-    fn orca_commands() {
-        let d = tempfile::tempdir().unwrap();
-        let p = paths(d.path());
-        let s = Store::load(&p).unwrap();
-        let orca = p.orca_app.display().to_string();
-        let c = orca_command(&p, s.get("default").unwrap(), None);
-        assert_eq!((args(&c), set(&c)), (vec!["/usr/bin/open".to_string(), orca], vec![]));
-
-        let x = config(&p, "entreprise", "Entreprise");
-        let env = GatewayEnv { base_url: "https://gw".into(), token: "SECRET".into(), model: Some("m1".into()) };
-        let c = orca_command(&p, &x, Some(&env));
-        let data = format!("--user-data-dir={}", p.orca_dir("entreprise").display());
-        assert_eq!(args(&c), [p.orca_app.join("Contents/MacOS/Orca").to_str().unwrap(), &data]);
-        let mut e = set(&c);
-        e.sort();
-        let want = [("ANTHROPIC_AUTH_TOKEN", "SECRET"), ("ANTHROPIC_BASE_URL", "https://gw"), ("ANTHROPIC_MODEL", "m1"), ("CLAUDE_CONFIG_DIR", x.config_dir.to_str().unwrap())];
-        assert_eq!(e, want.map(|(k, v)| (k.to_string(), v.to_string())));
-    }
-
-    #[test]
-    fn orca_is_offered_when_its_agent_is_claude() {
-        let d = tempfile::tempdir().unwrap();
-        let p = paths(d.path());
-        let set_agent = |data: &Path, agent: &str| {
-            let dir = data.join("profiles/local-default");
-            fs::create_dir_all(&dir).unwrap();
-            let db = dir.join("profile-state.db");
-            let _ = fs::remove_file(&db);
-            // WAL, like Orca: once closed, it cannot be opened read-only without its -shm file.
-            let sql = format!("pragma journal_mode = wal; create table profile_state_documents (domain text primary key, payload text); insert into profile_state_documents values ('settings', '{{\"defaultTuiAgent\": {agent}}}');");
-            let sql = format!("{sql} pragma wal_checkpoint(truncate);");
-            assert!(Command::new("/usr/bin/sqlite3").arg(&db).arg(sql).output().unwrap().status.success());
-            // Orca removes them when it quits; macOS's sqlite3 keeps them.
-            for x in ["-wal", "-shm"] {
-                fs::remove_file(dir.join(format!("profile-state.db{x}"))).unwrap();
-            }
-        };
-        // Nothing to read: offered, so a change inside Orca cannot hide it.
-        assert!(orca_uses_claude(&p, "client"));
-        set_agent(&p.app_support.join("Orca"), "\"codex\"");
-        assert!(!orca_uses_claude(&p, "client"));
-        assert!(!orca_uses_claude(&p, DEFAULT));
-        // The profile's own Orca, once opened, decides for it.
-        set_agent(&p.orca_dir("client"), "\"claude\"");
-        assert!(orca_uses_claude(&p, "client"));
-        // null: the first agent found, Claude when it is installed.
-        set_agent(&p.orca_dir("client"), "null");
-        assert!(orca_uses_claude(&p, "client"));
-        set_agent(&p.orca_dir("client"), "\"claude-agent-teams\"");
-        assert!(orca_uses_claude(&p, "client"));
-        set_agent(&p.orca_dir("client"), "\"blank\"");
-        assert!(!orca_uses_claude(&p, "client"));
     }
 
     #[test]
