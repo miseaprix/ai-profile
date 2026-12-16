@@ -48,18 +48,16 @@ Harnesses missing from your Mac are listed at the bottom of the window, with the
 
 ## Orca
 
-When [Orca](https://orca.dev) is installed, each profile has its own, with its own data. It gets the profile's **main** Claude and Codex configurations: the first one created, or the one chosen with "Use in the profile's Orca".
+When [Orca](https://orca.dev) is installed, each profile you create has its own, with its own data. The default profile opens your usual Orca and leaves its settings alone. A profile's Orca gets the profile's **main** Claude and Codex configurations: the first one created, or the one chosen with "Use in the profile's Orca".
 
 - **Claude**: Orca adds its hooks to the configuration's `settings.json`, after saving it to `settings.json.bak`. They do nothing outside Orca.
 - **Codex**: Orca always starts Codex on a folder of its own. So AI Profile sets the profile's Orca to start `~/.ai-profile/<profile>/orca/codex`, a script that opens the right configuration. This is written while Orca is closed: open a profile's Orca from AI Profile. If a version of Orca stores its settings another way, AI Profile leaves them alone and shows the command to paste.
 - **Codex status**: the "Show Codex's status in Orca" option copies Orca's hooks to the profile's Codex configuration. Codex asks you once to accept them.
-- Without a Codex configuration in the profile, Codex opened in this Orca uses your `~/.codex`.
-
-Your usual Orca is never changed.
+- Without a Codex configuration in the profile, Codex opened in this Orca uses your `~/.codex`. AI Profile tells you when it opens.
 
 ## Codex on a gateway
 
-Codex only speaks the Responses API (`/v1/responses`): AI Profile checks that the gateway offers it before creating the configuration. The address and model are written to the configuration's `config.toml`, and the rest of the file is kept. The key is not in it: Codex gets it at launch.
+Codex only speaks the Responses API (`/v1/responses`): AI Profile asks the gateway before creating the configuration, and refuses if it does not offer it. An unreachable gateway or a refused key does not block the creation. The address and model are written to the configuration's `config.toml`, and the rest of the file is kept. The key is not in it: Codex gets it at launch.
 
 ## Folders
 
@@ -74,7 +72,7 @@ Codex only speaks the Responses API (`/v1/responses`): AI Profile checks that th
 
 - The data of Claude Desktop and Orca is in `~/Library/Application Support/` (`Claude-Profile-…` and `Orca-Profile-…`).
 - Keys are in `~/Library/Application Support/ai-profile/secrets/`, one file per key, readable by you only. **They are not encrypted.** Claude Desktop also needs a copy of the key in its own settings. A key never appears in a command line.
-- Removing a profile moves its folders to the trash and deletes its keys. You can keep the data. A folder you chose yourself is never removed with the profile.
+- Removing a profile moves its folders to the trash and deletes its keys. You can keep the data. A folder you chose yourself, or taken over from claude-profile, is never removed with the profile. Close the profile's Claudes and Orca first: removal is refused while they are open.
 
 ## Usage
 
@@ -107,6 +105,9 @@ ai-profile add acme-codex --profile acme --harness codex --gateway acme.env --mo
 ## Limits
 
 - In an Orca terminal, `codex` typed by hand uses your `~/.codex`. Start Codex as an agent from Orca's menu, or type `~/.ai-profile/<profile>/orca/codex`.
+- If you remove a profile's Codex configuration, its Orca keeps the script's command and Codex no longer starts there. Clear it in Settings › Agents › Codex › Command, or add a new Codex configuration.
+- Everything a profile's Orca starts receives the key of its Claude configuration in its environment.
+- Two configurations on the same key show the same spend: it is the key's.
 - An Orca that is already open keeps the address and key it had when it opened.
 - The `claude://` sign-in link reaches any running Claude: quit the others to sign in to a new account.
 - If an organization enforces a managed configuration, Claude ignores the profile's.

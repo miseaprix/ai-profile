@@ -48,18 +48,16 @@ Les harnais qui manquent sur ton Mac sont signalés en bas de la fenêtre, avec 
 
 ## Orca
 
-Si [Orca](https://orca.dev) est installé, chaque profil a le sien, avec ses propres données. Il reçoit la configuration Claude et la configuration Codex **principales** du profil : la première créée, ou celle choisie avec « Utiliser dans l'Orca du profil ».
+Si [Orca](https://orca.dev) est installé, chaque profil que tu crées a le sien, avec ses propres données. Le profil par défaut ouvre ton Orca habituel, sans en changer les réglages. L'Orca d'un profil reçoit la configuration Claude et la configuration Codex **principales** du profil : la première créée, ou celle choisie avec « Utiliser dans l'Orca du profil ».
 
 - **Claude** : Orca ajoute ses hooks au `settings.json` de la configuration, après l'avoir sauvegardé dans `settings.json.bak`. Ils ne font rien hors d'Orca.
 - **Codex** : Orca lance toujours Codex sur un dossier à lui. AI Profile règle donc l'Orca du profil pour démarrer `~/.ai-profile/<profil>/orca/codex`, un script qui ouvre la bonne configuration. Ce réglage est écrit quand Orca est fermé : ouvre l'Orca d'un profil depuis AI Profile. Si une version d'Orca range ses réglages autrement, AI Profile n'y touche pas et affiche la commande à coller.
 - **État de Codex** : l'option « Afficher l'état de Codex dans Orca » copie les hooks d'Orca dans la configuration Codex du profil. Codex te demande une fois de les accepter.
-- Sans configuration Codex dans le profil, Codex ouvert dans cet Orca utilise ton `~/.codex`.
-
-Ton Orca habituel n'est jamais modifié.
+- Sans configuration Codex dans le profil, Codex ouvert dans cet Orca utilise ton `~/.codex`. AI Profile te prévient à l'ouverture.
 
 ## Codex sur une passerelle
 
-Codex n'accepte que l'API Responses (`/v1/responses`) : AI Profile vérifie que la passerelle la propose avant de créer la configuration. L'adresse et le modèle sont écrits dans le `config.toml` de la configuration, le reste du fichier est gardé. La clé n'y est pas : Codex la reçoit au lancement.
+Codex n'accepte que l'API Responses (`/v1/responses`) : AI Profile interroge la passerelle avant de créer la configuration, et refuse si elle ne la propose pas. Une passerelle injoignable ou une clé refusée ne bloque pas la création. L'adresse et le modèle sont écrits dans le `config.toml` de la configuration, le reste du fichier est gardé. La clé n'y est pas : Codex la reçoit au lancement.
 
 ## Dossiers
 
@@ -74,7 +72,7 @@ Codex n'accepte que l'API Responses (`/v1/responses`) : AI Profile vérifie que 
 
 - Les données de Claude Desktop et d'Orca sont dans `~/Library/Application Support/` (`Claude-Profile-…` et `Orca-Profile-…`).
 - Les clés sont dans `~/Library/Application Support/ai-profile/secrets/`, un fichier par clé, lisible par toi seul. **Elles ne sont pas chiffrées.** Claude Desktop demande en plus une copie de la clé dans ses propres réglages. Une clé n'apparaît jamais dans une ligne de commande.
-- Supprimer un profil met ses dossiers à la corbeille et supprime ses clés. Tu peux garder les données. Un dossier que tu as choisi toi-même n'est jamais supprimé avec le profil.
+- Supprimer un profil met ses dossiers à la corbeille et supprime ses clés. Tu peux garder les données. Un dossier que tu as choisi toi-même, ou repris de claude-profile, n'est jamais supprimé avec le profil. Ferme d'abord les Claude et l'Orca du profil : la suppression est refusée tant qu'ils sont ouverts.
 
 ## Consommation
 
@@ -107,6 +105,9 @@ ai-profile add compagnie-codex --profile compagnie --harness codex --gateway com
 ## Limites
 
 - Dans un terminal d'Orca, la commande `codex` tapée à la main utilise ton `~/.codex`. Ouvre Codex comme agent depuis le menu d'Orca, ou tape `~/.ai-profile/<profil>/orca/codex`.
+- Si tu supprimes la configuration Codex d'un profil, son Orca garde la commande du script et Codex n'y démarre plus. Efface-la dans Réglages › Agents › Codex › Commande, ou ajoute une nouvelle configuration Codex.
+- Tout ce que l'Orca d'un profil lance reçoit la clé de sa configuration Claude dans son environnement.
+- Deux configurations sur la même clé affichent la même dépense : c'est celle de la clé.
 - Un Orca déjà ouvert garde l'adresse et la clé qu'il avait en s'ouvrant.
 - Le lien de connexion `claude://` arrive dans n'importe quel Claude ouvert : quitte les autres pour connecter un nouveau compte.
 - Si une organisation impose une configuration gérée, Claude ignore celle du profil.
