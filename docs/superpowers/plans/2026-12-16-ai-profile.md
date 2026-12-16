@@ -1,6 +1,6 @@
 # AI Profile Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** une app macOS où un profil (Compagnie, Perso) regroupe ses clés et ses configurations Claude et Codex, chacune dans son dossier, et les lance en terminal, dans Claude Desktop ou dans un Orca par profil.
 
@@ -54,7 +54,7 @@ Trois points du document ne sont pas prouvés. **Cette tâche demande l'utilisat
 **Files:**
 - Create: `docs/essai-orca-codex.md`
 
-- [ ] **Step 1: Préparer**
+- [x] **Step 1: Préparer**
 
 Dans un dossier `mktemp -d` en `0700` : copie de `~/.codex/config.toml`, `work/`, `orca-data/`, `codex/config.toml` avec le fournisseur du document (`model = "gpt-5.4"`, `env_key = "AI_PROFILE_API_KEY"`), la clé CompagnieGPT dans `key` en `0600`, et le script `codex` :
 
@@ -67,27 +67,27 @@ exec codex "$@"
 
 Lancer Orca sans aucune variable `ORCA_*`, avec `--user-data-dir=<T>/orca-data`.
 
-- [ ] **Step 2: Réglages d'Orca**
+- [x] **Step 2: Réglages d'Orca**
 
 Orca fermé, écrire `agentCmdOverrides.codex` et `agentWorkspaceTrustEnabled: false` dans sa base, avec somme et révision ; essayer aussi `orca-data.json` sur un dossier neuf.
 Expected: Orca démarre sans alerte et garde les deux réglages.
 
-- [ ] **Step 3: Chaîne complète**
+- [x] **Step 3: Chaîne complète**
 
 Run: `ORCA_USER_DATA_PATH=<T>/orca-data orca agent launch --agent codex --surface terminal --worktree path:<T>/work --prompt "Réponds uniquement: OK"`, puis la même commande avec `--surface chat`.
 Expected: réponse « OK » dans les deux modes.
 
-- [ ] **Step 4: Réglage de confiance**
+- [x] **Step 4: Réglage de confiance**
 
 Run: `diff <T>/config.toml.avant ~/.codex/config.toml`
 Expected: aucune différence.
 
-- [ ] **Step 5: Hooks**
+- [x] **Step 5: Hooks**
 
 Copier dans `<T>/codex/hooks.json` les seuls groupes de `~/.codex/hooks.json` dont une commande contient `/.orca/agent-hooks/`. Relancer en terminal et accepter les hooks dans Codex.
 Expected: Orca affiche l'état de Codex (en cours, puis terminé).
 
-- [ ] **Step 6: Nettoyer et consigner**
+- [x] **Step 6: Nettoyer et consigner**
 
 Arrêter les processus lancés sur `<T>`, restaurer `~/.codex/config.toml` s'il a changé, supprimer `<T>`. Écrire les trois résultats dans `docs/essai-orca-codex.md`.
 
@@ -105,12 +105,12 @@ Arrêter les processus lancés sur `<T>`, restaurer `~/.codex/config.toml` s'il 
 **Interfaces:**
 - Produces: crate `ai_profile`, binaire `ai-profile`, identifiant `local.ai-profile`, version `0.1.0`, `REPO = "miseaprix/ai-profile"`, `Paths::root()` = `app_support/ai-profile`, `LAUNCHER_ID = "local.ai-profile.launcher."`
 
-- [ ] **Step 1: Cloner avec l'historique**, puis `git remote remove origin`, pour qu'aucun push ne parte vers claude-profile. Y remettre le document, le plan et l'essai.
-- [ ] **Step 2: Retirer Windows.** Run: `grep -rnE "windows|_win\b|win::" src-tauri/src ui .github` ; Expected: plus aucune branche Windows.
-- [ ] **Step 3: Renommer.** Run: `grep -rn "claude-profile" src-tauri ui .github` ; Expected: aucun résultat. Les dossiers `Claude-Profile-<id>` et `Orca-Profile-<id>` gardent leur nom, pour reprendre les données existantes.
-- [ ] **Step 4: Le workflow de release** passe en `workflow_dispatch` seul.
-- [ ] **Step 5: Tests**, puis `pnpm tauri build --bundles app` ; Expected: l'app s'ouvre à côté de claude-profile, avec sa propre liste.
-- [ ] **Step 6: Commit** `AI Profile, à partir de claude-profile 0.5.0`
+- [x] **Step 1: Cloner avec l'historique**, puis `git remote remove origin`, pour qu'aucun push ne parte vers claude-profile. Y remettre le document, le plan et l'essai.
+- [x] **Step 2: Retirer Windows.** Run: `grep -rnE "windows|_win\b|win::" src-tauri/src ui .github` ; Expected: plus aucune branche Windows.
+- [x] **Step 3: Renommer.** Run: `grep -rn "claude-profile" src-tauri ui .github` ; Expected: aucun résultat. Les dossiers `Claude-Profile-<id>` et `Orca-Profile-<id>` gardent leur nom, pour reprendre les données existantes.
+- [x] **Step 4: Le workflow de release** passe en `workflow_dispatch` seul.
+- [x] **Step 5: Tests**, puis `pnpm tauri build --bundles app` ; Expected: l'app s'ouvre à côté de claude-profile, avec sa propre liste.
+- [x] **Step 6: Commit** `AI Profile, à partir de claude-profile 0.5.0`
 
 ---
 
@@ -155,7 +155,7 @@ pub fn gateway_env(paths: &Paths, c: &Config) -> Result<Option<GatewayEnv>>;
 
 Les noms de configuration restent uniques dans toute l'app : ils nomment les copies et lanceurs de Claude.
 
-- [ ] **Step 1: Écrire les tests**
+- [x] **Step 1: Écrire les tests**
 
 ```rust
 #[test] fn new_store_has_the_usual_folders() {
@@ -187,10 +187,10 @@ Les noms de configuration restent uniques dans toute l'app : ils nomment les cop
 
 `corrupt_file_is_kept` couvre aussi : version 1, config d'un profil absent, `..` comme id de profil ou de secret.
 
-- [ ] **Step 2: Run** `cargo test` ; Expected: FAIL à la compilation.
-- [ ] **Step 3: Implémenter.** Renommer d'abord l'ancien `Profile` en `Config`, puis ajouter les champs. `envfile.rs` ne garde que la lecture (`read_gateway_env`, `budget`). Nouveau code d'erreur : `secret_missing`. `env_warning` et `fix_env_permissions` disparaissent.
-- [ ] **Step 4: Tests** ; Expected: PASS.
-- [ ] **Step 5: Commit** `profils, configurations et clés partagées`
+- [x] **Step 2: Run** `cargo test` ; Expected: FAIL à la compilation.
+- [x] **Step 3: Implémenter.** Renommer d'abord l'ancien `Profile` en `Config`, puis ajouter les champs. `envfile.rs` ne garde que la lecture (`read_gateway_env`, `budget`). Nouveau code d'erreur : `secret_missing`. `env_warning` et `fix_env_permissions` disparaissent.
+- [x] **Step 4: Tests** ; Expected: PASS.
+- [x] **Step 5: Commit** `profils, configurations et clés partagées`
 
 ---
 
@@ -215,7 +215,7 @@ pub fn models(env: &GatewayEnv) -> Result<Vec<String>>;                 // GET /
 pub fn check_responses(env: &GatewayEnv) -> Result<()>;
 ```
 
-- [ ] **Step 1: Écrire les tests**
+- [x] **Step 1: Écrire les tests**
 
 ```rust
 #[test] fn codex_command_keeps_the_key_out_of_arguments() {
@@ -239,10 +239,10 @@ pub fn check_responses(env: &GatewayEnv) -> Result<()>;
 }
 ```
 
-- [ ] **Step 2: Run** `cargo test codex gateway_models` ; Expected: FAIL.
-- [ ] **Step 3: Implémenter.** `check_responses` envoie `{}` en POST : sans modèle, la passerelle refuse sans rien facturer. `launch::cli` et `launch::terminal` choisissent la commande selon `c.harness`. Codes d'erreur : `codex_config_invalid`, `no_responses`, `codex_not_found`.
-- [ ] **Step 4: Tests** ; Expected: PASS.
-- [ ] **Step 5: Commit** `Codex sur le dossier du profil, par abonnement ou passerelle`
+- [x] **Step 2: Run** `cargo test codex gateway_models` ; Expected: FAIL.
+- [x] **Step 3: Implémenter.** `check_responses` envoie `{}` en POST : sans modèle, la passerelle refuse sans rien facturer. `launch::cli` et `launch::terminal` choisissent la commande selon `c.harness`. Codes d'erreur : `codex_config_invalid`, `no_responses`, `codex_not_found`.
+- [x] **Step 4: Tests** ; Expected: PASS.
+- [x] **Step 5: Commit** `Codex sur le dossier du profil, par abonnement ou passerelle`
 
 ---
 
@@ -270,7 +270,7 @@ pub fn remove_profile(paths: &Paths, id: &str, keep_data: bool) -> Result<()>;
 
 Id d'une configuration : `<profil>` pour la première Claude, `<profil>-codex` pour la première Codex, sinon `<profil>-<slug du nom>`, avec le suffixe numérique actuel si le nom est pris.
 
-- [ ] **Step 1: Écrire les tests**
+- [x] **Step 1: Écrire les tests**
 
 ```rust
 #[test] fn creates_claude_and_codex_on_one_key() {
@@ -295,10 +295,10 @@ Id d'une configuration : `<profil>` pour la première Claude, `<profil>-codex` p
 #[test] fn removing_the_main_config_promotes_the_next() {}
 ```
 
-- [ ] **Step 2: Run** `cargo test manage` ; Expected: FAIL.
-- [ ] **Step 3: Implémenter.** `copy_from` et `isolate` ne valent que pour Claude. `check_responses` s'exécute avant toute écriture.
-- [ ] **Step 4: Tests** ; Expected: PASS.
-- [ ] **Step 5: Commit** `création et suppression de profils à plusieurs harnais`
+- [x] **Step 2: Run** `cargo test manage` ; Expected: FAIL.
+- [x] **Step 3: Implémenter.** `copy_from` et `isolate` ne valent que pour Claude. `check_responses` s'exécute avant toute écriture.
+- [x] **Step 4: Tests** ; Expected: PASS.
+- [x] **Step 5: Commit** `création et suppression de profils à plusieurs harnais`
 
 ---
 
@@ -323,7 +323,7 @@ pub fn set_hooks(paths: &Paths, profile: &str, on: bool) -> Result<()>;
 pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 ```
 
-- [ ] **Step 1: Écrire les tests**
+- [x] **Step 1: Écrire les tests**
 
 ```rust
 #[test] fn orca_gets_the_main_claude_config() {
@@ -359,10 +359,10 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 }
 ```
 
-- [ ] **Step 2: Run** `cargo test orca` ; Expected: FAIL.
-- [ ] **Step 3: Implémenter.** Le script tient en une ligne : `exec '<exe>' cli <config> -- "$@"`. Il est réécrit à la création, à la suppression, au changement de configuration principale et au démarrage de l'app. `orca_uses_claude` disparaît : Orca est proposé dès qu'il est installé. La lecture de sa base garde la reprise `immutable=1`. `configure` s'exécute dans `open`, avant le lancement ; l'écriture tient en une transaction `begin immediate` par `/usr/bin/sqlite3`, qui fournit aussi `sha3` mais pas `sha256` : calculer la somme en Rust avec `sha2`.
-- [ ] **Step 4: Tests** ; Expected: PASS.
-- [ ] **Step 5: Commit** `un Orca par profil, avec Claude et Codex`
+- [x] **Step 2: Run** `cargo test orca` ; Expected: FAIL.
+- [x] **Step 3: Implémenter.** Le script tient en une ligne : `exec '<exe>' cli <config> -- "$@"`. Il est réécrit à la création, à la suppression, au changement de configuration principale et au démarrage de l'app. `orca_uses_claude` disparaît : Orca est proposé dès qu'il est installé. La lecture de sa base garde la reprise `immutable=1`. `configure` s'exécute dans `open`, avant le lancement ; l'écriture tient en une transaction `begin immediate` par `/usr/bin/sqlite3`, qui fournit aussi `sha3` mais pas `sha256` : calculer la somme en Rust avec `sha2`.
+- [x] **Step 4: Tests** ; Expected: PASS.
+- [x] **Step 5: Commit** `un Orca par profil, avec Claude et Codex`
 
 ---
 
@@ -374,7 +374,7 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 **Interfaces:**
 - Produces: `scan(paths: &Paths, s: &Store) -> Vec<Candidate>` avec `Candidate { id, name, gateway: bool }` ; `import(paths: &Paths, id: &str, exe: &Path) -> Result<()>`
 
-- [ ] **Step 1: Écrire les tests**
+- [x] **Step 1: Écrire les tests**
 
 ```rust
 #[test] fn imports_a_gateway_profile() {
@@ -390,10 +390,10 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 }
 ```
 
-- [ ] **Step 2: Run** `cargo test import launcher` ; Expected: FAIL.
-- [ ] **Step 3: Implémenter.** Un profil importé garde ses données par défaut à la suppression.
-- [ ] **Step 4: Tests** ; Expected: PASS.
-- [ ] **Step 5: Commit** `import des profils de claude-profile`
+- [x] **Step 2: Run** `cargo test import launcher` ; Expected: FAIL.
+- [x] **Step 3: Implémenter.** Un profil importé garde ses données par défaut à la suppression.
+- [x] **Step 4: Tests** ; Expected: PASS.
+- [x] **Step 5: Commit** `import des profils de claude-profile`
 
 ---
 
@@ -406,7 +406,7 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 - Consumes: tâches 3 à 7
 - Produces: `State { profiles: Vec<ProfileView>, missing: Vec<&str>, … }`, `ProfileView { profile, configs: Vec<View>, orca: Option<CodexState>, codex_command: Option<String> }`. Commandes : `create_profile`, `rename_profile`, `remove_profile`, `profile_removal_plan`, `set_secret`, `set_connection`, `set_main`, `gateway_models`, `set_orca_hooks`, `open_install`, et les existantes par id de configuration.
 
-- [ ] **Step 1: Tests Rust**
+- [x] **Step 1: Tests Rust**
 
 ```rust
 #[test] fn views_never_hold_a_key() { /* le JSON de ProfileView ne contient pas "SECRET" */ }
@@ -422,12 +422,12 @@ pub fn configure(paths: &Paths, profile: &str) -> Result<bool>;
 
 Le test existant qui compare les clés de `fr.json` et `en.json` couvre les nouveaux textes.
 
-- [ ] **Step 2: Run** ; Expected: FAIL. **Step 3: Implémenter** commandes et CLI ; Tests ; Expected: PASS.
-- [ ] **Step 4: Fenêtre.** Une section par profil : nom, bouton Orca, « Ajouter une configuration », menu (renommer, clés, Codex dans Orca, supprimer). Dedans, les cartes actuelles avec le harnais et la mention « principale » s'il y en a plusieurs. Le panneau de la barre des menus suit le même regroupement.
-- [ ] **Step 5: Formulaire de configuration.** Harnais, puis abonnement ou passerelle. Passerelle : adresse, clé du profil ou nouvelle clé, modèle avec suggestions de `gateway_models` (saisie libre si la liste échoue). Nom proposé : « Compagnie », puis « Compagnie Codex ».
-- [ ] **Step 6: Guide « Codex dans Orca ».** L'état (prêt, à faire, ou sans Codex) et l'option des hooks, en disant que Codex demandera une fois de les accepter. Le chemin du script avec « Copier » et les deux réglages manuels n'apparaissent que si `configure` a rendu `false`. Sans Codex : « Ce profil n'a pas de configuration Codex : Codex ouvert dans cet Orca utiliserait ton `~/.codex` ». Avant la première ouverture d'Orca, dire qu'il ajoute ses hooks au `settings.json` du profil.
-- [ ] **Step 7: Vérifier dans l'app** avec un `HOME` temporaire : créer un profil, deux configurations sur une même clé, ouvrir le guide, supprimer. Expected: aucun message d'erreur, clavier utilisable dans chaque dialogue.
-- [ ] **Step 8: Commit** `interface par profil, guide Codex dans Orca`
+- [x] **Step 2: Run** ; Expected: FAIL. **Step 3: Implémenter** commandes et CLI ; Tests ; Expected: PASS.
+- [x] **Step 4: Fenêtre.** Une section par profil : nom, bouton Orca, « Ajouter une configuration », menu (renommer, clés, Codex dans Orca, supprimer). Dedans, les cartes actuelles avec le harnais et la mention « principale » s'il y en a plusieurs. Le panneau de la barre des menus suit le même regroupement.
+- [x] **Step 5: Formulaire de configuration.** Harnais, puis abonnement ou passerelle. Passerelle : adresse, clé du profil ou nouvelle clé, modèle avec suggestions de `gateway_models` (saisie libre si la liste échoue). Nom proposé : « Compagnie », puis « Compagnie Codex ».
+- [x] **Step 6: Guide « Codex dans Orca ».** L'état (prêt, à faire, ou sans Codex) et l'option des hooks, en disant que Codex demandera une fois de les accepter. Le chemin du script avec « Copier » et les deux réglages manuels n'apparaissent que si `configure` a rendu `false`. Sans Codex : « Ce profil n'a pas de configuration Codex : Codex ouvert dans cet Orca utiliserait ton `~/.codex` ». Avant la première ouverture d'Orca, dire qu'il ajoute ses hooks au `settings.json` du profil.
+- [x] **Step 7: Vérifier dans l'app** avec un `HOME` temporaire : créer un profil, deux configurations sur une même clé, ouvrir le guide, supprimer. Expected: aucun message d'erreur, clavier utilisable dans chaque dialogue.
+- [x] **Step 8: Commit** `interface par profil, guide Codex dans Orca`
 
 ---
 
@@ -443,6 +443,6 @@ Le test existant qui compare les clés de `fr.json` et `en.json` couvre les nouv
   - `~/.claude/settings.json` et `~/.codex/config.toml` sont identiques avant et après ;
   - un skill de test posé dans une configuration n'apparaît pas dans l'autre ;
   - `ps -axww -o command` ne montre jamais la clé.
-- [ ] **Step 2: README** dans les deux langues : ce qu'est un profil, les harnais, Codex dans Orca, où sont les clés (fichiers privés, non chiffrés), la ligne de commande.
+- [x] **Step 2: README** dans les deux langues : ce qu'est un profil, les harnais, Codex dans Orca, où sont les clés (fichiers privés, non chiffrés), la ligne de commande.
 - [ ] **Step 3: Commit** `recette et documentation de la 0.1.0`
 - [ ] **Step 4: Demander à l'utilisateur** s'il veut créer le dépôt GitHub et publier.
