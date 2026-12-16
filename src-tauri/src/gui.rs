@@ -73,6 +73,8 @@ struct ProfileView {
     configs: Vec<View>,
     /// None: Orca is not installed.
     orca: Option<CodexState>,
+    /// What its Orca looks like in the Dock.
+    orca_icon: Option<String>,
     /// This profile's Orca has been opened before.
     orca_opened: bool,
     /// Command to give Orca by hand when the app cannot set it.
@@ -105,6 +107,7 @@ fn profile_views(paths: &Paths, store: &Store, open: &[procs::Proc], known: &Has
     let profile = |p: &Profile| ProfileView {
         configs: store.configs.iter().filter(|c| c.profile == p.id).map(view).collect(),
         orca: paths.orca_app.exists().then(|| orca::codex_state(paths, store, &p.id)),
+        orca_icon: icon::small_orca(paths, orca::color(store, &p.id).filter(|_| p.id != DEFAULT)).map(|b| data_url(&b)),
         orca_opened: p.id == DEFAULT || orca::opened(paths, &p.id),
         codex_command: orca::wrapper(paths, &p.id),
         profile: p.clone(),

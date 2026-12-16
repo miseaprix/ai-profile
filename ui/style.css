@@ -43,6 +43,9 @@ button.danger:hover:not(:disabled) { background: #6b2836; }
   border: 1px solid var(--line); border-radius: 10px; background: #131c33; user-select: text; overflow-wrap: anywhere;
 }
 
+/* The image has the empty margin of macOS icons. */
+.orca img { inline-size: 22px; block-size: 22px; margin: -4px 4px -4px -5px; vertical-align: middle; }
+
 /* Profiles */
 .icon { inline-size: 64px; block-size: 64px; flex: none; }
 .initial {

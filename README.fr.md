@@ -52,6 +52,7 @@ Les harnais qui manquent sur ton Mac sont signalés en bas de la fenêtre, avec 
 
 Si [Orca](https://orca.dev) est installé, chaque profil que tu crées a le sien, avec ses propres données. Le profil par défaut ouvre ton Orca habituel, sans en changer les réglages. L'Orca d'un profil reçoit la configuration Claude et la configuration Codex **principales** du profil : la première créée, ou celle choisie avec « Utiliser dans l'Orca du profil ».
 
+- **Icône** : tant qu'il est ouvert, l'Orca d'un profil montre son logo dans la couleur du Claude du profil, dans le Dock et Cmd+Tab. Elle est posée à la prochaine ouverture de cet Orca, jamais à la place d'une icône que tu as choisie dans Orca. Le nom affiché reste « Orca », et ton Orca habituel garde son icône.
 - **Claude** : Orca ajoute ses hooks au `settings.json` de la configuration, après l'avoir sauvegardé dans `settings.json.bak`. Ils ne font rien hors d'Orca.
 - **Codex** : Orca lance toujours Codex sur un dossier à lui. AI Profile règle donc l'Orca du profil pour démarrer `~/.ai-profile/<profil>/orca/codex`, un script qui ouvre la bonne configuration. Ce réglage est écrit quand Orca est fermé : ouvre l'Orca d'un profil depuis AI Profile. Si une version d'Orca range ses réglages autrement, AI Profile n'y touche pas et affiche la commande à coller.
 - **État de Codex** : l'option « Afficher l'état de Codex dans Orca » copie les hooks d'Orca dans la configuration Codex du profil. Codex te demande une fois de les accepter.
