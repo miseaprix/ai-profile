@@ -200,7 +200,7 @@ pub fn newer(current: &str, tag: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::profile::testing::*;
     use crate::usage::Window;
@@ -289,7 +289,7 @@ mod tests {
     }
 
     /// Answers each connection with the next (status, body).
-    fn serve(answers: Vec<(u16, &'static str)>) -> String {
+    pub(crate) fn serve(answers: Vec<(u16, &'static str)>) -> String {
         use std::io::Read;
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.local_addr().unwrap());
