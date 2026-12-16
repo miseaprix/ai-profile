@@ -17,6 +17,22 @@ Projet personnel, non affilié à Anthropic, OpenAI ni Orca. macOS 14 ou plus.
 
 Le profil par défaut reprend tes dossiers habituels, `~/.claude` et `~/.codex`, sans rien y écrire.
 
+## Installer
+
+Pour un Mac Apple Silicon : télécharge `ai-profile_<version>_aarch64.dmg` sur la page [Releases](https://github.com/miseaprix/ai-profile/releases/latest), ouvre-le et glisse `ai-profile` dans `Applications`. Pour un Mac Intel, construis l'app (voir « Développer »).
+
+L'app n'est pas signée par Apple : la première fois, macOS refuse de l'ouvrir.
+
+1. Ouvre ai-profile. macOS affiche « Élément ai-profile non ouvert » : clique **Terminé**, pas « Placer dans la corbeille ».
+2. Ouvre Réglages Système → Confidentialité et sécurité, et descends tout en bas, à la section **Sécurité**. Sous « Autoriser les applications depuis », une ligne indique que ai-profile a été bloqué : clique **Ouvrir quand même**. Si la ligne n'y est pas, quitte et rouvre Réglages Système.
+3. Valide avec Touch ID ou ton mot de passe, puis clique **Ouvrir**.
+
+Le bouton reste disponible environ une heure après le refus. Passé ce délai, rouvre ai-profile pour le faire revenir. Ensuite, l'app s'ouvre normalement.
+
+Au premier lancement, macOS demande aussi si ai-profile peut envoyer des notifications : accepte pour être prévenu d'une nouvelle version ou d'un Claude rouvert sur le mauvais profil. Réglages → Général montre l'état et aide à changer d'avis.
+
+**Mettre à jour** : quitte ai-profile (icône de la barre des menus → Quitter ai-profile), remplace l'app par la nouvelle, puis rouvre-la. Tes profils, réglages et Claude ouverts ne bougent pas. Si l'app change de dossier (par exemple de `~/Applications` vers `Applications`), désactive puis réactive « Ouvrir ai-profile au démarrage de la session » dans Réglages → Général : sinon l'ouverture au démarrage vise l'ancien emplacement. Les raccourcis des profils se mettent à jour seuls.
+
 ## Utiliser
 
 1. **Nouveau profil**, puis un nom.

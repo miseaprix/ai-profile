@@ -17,6 +17,22 @@ Personal project, not affiliated with Anthropic, OpenAI or Orca. macOS 14 or lat
 
 The default profile uses your usual folders, `~/.claude` and `~/.codex`, and writes nothing there.
 
+## Install
+
+For an Apple Silicon Mac: download `ai-profile_<version>_aarch64.dmg` from the [Releases](https://github.com/miseaprix/ai-profile/releases/latest) page, open it and drag `ai-profile` into `Applications`. For an Intel Mac, build the app (see "Develop").
+
+The app is not signed by Apple: the first time, macOS refuses to open it.
+
+1. Open ai-profile. macOS shows "“ai-profile” Not Opened": click **Done**, not "Move to Trash".
+2. Open System Settings → Privacy & Security and scroll to the **Security** section at the bottom. Under "Allow applications from", a line says ai-profile was blocked: click **Open Anyway**. If the line is missing, quit and reopen System Settings.
+3. Confirm with Touch ID or your password, then click **Open**.
+
+The button stays available for about an hour after the refusal. After that, open ai-profile again to bring it back. From then on, the app opens normally.
+
+On first launch, macOS also asks whether ai-profile may send notifications: allow it to be told about a new version or a Claude reopened on the wrong profile. Settings → General shows the current state and helps you change your mind.
+
+**Update**: quit ai-profile (menu bar icon → Quit ai-profile), replace the app with the new one, then open it again. Your profiles, settings and open Claudes stay as they are. If the app moves to another folder (for example from `~/Applications` to `Applications`), turn "Open ai-profile at login" off and on again in Settings → General: otherwise it still starts from the old location. Profile shortcuts update themselves.
+
 ## Use
 
 1. **New profile**, then a name.

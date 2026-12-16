@@ -58,7 +58,6 @@ jobs:
       - name: Set the version
         run: |
           node -e 'const fs = require("fs"), f = "src-tauri/tauri.conf.json", j = JSON.parse(fs.readFileSync(f)); j.version = process.argv[1]; fs.writeFileSync(f, JSON.stringify(j, null, 2))' "$VERSION"
-          sed -i.bak "0,/^version = .*/s//version = \"$VERSION\"/" src-tauri/Cargo.toml
       - run: pnpm install --frozen-lockfile
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - uses: tauri-apps/tauri-action@v0
