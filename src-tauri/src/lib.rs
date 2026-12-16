@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod codex;
 pub mod envfile;
 pub mod error;
 pub mod fetch;

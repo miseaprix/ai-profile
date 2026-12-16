@@ -1,10 +1,11 @@
 //! Opens a profile, in Claude Desktop or in a terminal.
 use crate::envfile::GatewayEnv;
 use crate::error::{Error, Result, err};
-use crate::profile::{DEFAULT, Kind, Paths, Config, Store};
-use crate::{gateway, mac, procs, secrets};
+use crate::profile::{DEFAULT, Harness, Kind, Paths, Config, Store};
+use crate::{codex, gateway, mac, procs, secrets};
 use std::ffi::OsString;
 use std::fs;
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -61,7 +62,10 @@ pub fn desktop_command(p: &Config, app: &Path, new: bool) -> Command {
 }
 
 pub fn cli_command(p: &Config, env: Option<&GatewayEnv>, args: &[OsString]) -> Command {
-    claude_command(Path::new("claude"), p, env, args)
+    match p.harness {
+        Harness::Claude => claude_command(Path::new("claude"), p, env, args),
+        Harness::Codex => codex::command(p, env, args),
+    }
 }
 
 /// Claude Code for a profile: its folder, and its gateway through variables, never arguments.
@@ -287,15 +291,19 @@ fn close_strays(paths: &Paths, store: &Store, id: &str) -> Result<()> {
     if wait_until(20, |procs| mine(procs).is_empty())? { Ok(()) } else { err("stray_stuck", id) }
 }
 
-/// Replaces this process with `claude`. Only returns on failure.
+/// Replaces this process with the configuration's harness. Only returns on failure.
 pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
     let run = || -> Result<Command> {
-        let cwd = std::env::current_dir().ok();
-        let p = Store::update(paths, |s| {
-            let p = s.get_mut(id)?;
-            p.last_dir = cwd;
-            Ok(p.clone())
-        })?;
+        // Not in a terminal: started by another program, from a folder nobody chose.
+        let cwd = std::env::current_dir().ok().filter(|_| std::io::stdin().is_terminal());
+        let p = match cwd {
+            None => Store::load(paths)?.get(id)?.clone(),
+            Some(cwd) => Store::update(paths, |s| {
+                let p = s.get_mut(id)?;
+                p.last_dir = Some(cwd);
+                Ok(p.clone())
+            })?,
+        };
         let env = gateway_env(paths, &p)?;
         if !p.is_default() {
             create_private_dir(&p.config_dir)?;
@@ -309,8 +317,9 @@ pub fn cli(paths: &Paths, id: &str, args: &[OsString]) -> Error {
 }
 
 fn run_cli(mut c: Command) -> Error {
+    let missing = if c.get_program() == "codex" { "codex_not_found" } else { "claude_not_found" };
     match std::os::unix::process::CommandExt::exec(&mut c) {
-        e if e.kind() == std::io::ErrorKind::NotFound => Error::new("claude_not_found", ""),
+        e if e.kind() == std::io::ErrorKind::NotFound => Error::new(missing, ""),
         e => e.into(),
     }
 }
@@ -327,7 +336,7 @@ fn terminal_script(p: &Config, exe: &Path, claude_args: &[&str]) -> String {
 pub fn terminal(paths: &Paths, id: &str, claude_args: &[&str]) -> Result<()> {
     let store = Store::load(paths)?;
     let p = store.get(id)?;
-    gateway_env(paths, p)?; // report a bad .env here rather than in a closing window
+    gateway_env(paths, p)?; // report a missing key here rather than in a closing window
     let file = paths.run().join(format!("{id}.command"));
     create_private_dir(&paths.run())?;
     crate::mac::write_script(&file, &terminal_script(p, &std::env::current_exe()?, claude_args))?;
@@ -471,6 +480,15 @@ mod tests {
         assert!(orca_uses_claude(&p, "client"));
         set_agent(&p.orca_dir("client"), "\"blank\"");
         assert!(!orca_uses_claude(&p, "client"));
+    }
+
+    #[test]
+    fn terminal_starts_the_right_harness() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        let s = Store::load(&p).unwrap();
+        assert_eq!(args(&cli_command(s.get("default").unwrap(), None, &[]))[0], "claude");
+        assert_eq!(args(&cli_command(s.get("default-codex").unwrap(), None, &[]))[0], "codex");
     }
 
     #[test]

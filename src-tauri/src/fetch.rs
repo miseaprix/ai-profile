@@ -1,7 +1,8 @@
 //! Runs Claude Code and curl to read usage, and GitHub for new versions.
 use crate::envfile::GatewayEnv;
+use crate::error::{Result, err};
 use crate::launch::{clean_env, create_private_dir};
-use crate::profile::{Paths, Config};
+use crate::profile::{Config, Harness, Paths};
 use crate::usage::{Fetched, month_reading, parse_claude, parse_gateway_page};
 use chrono::{Datelike, Local, TimeZone};
 use serde_json::Value;
@@ -18,14 +19,18 @@ fn unavailable(reason: &str) -> Fetched {
 
 // ---- claude.ai accounts ----
 
-/// An app opened from the Finder has a short PATH: also look where Claude Code installs itself.
+/// An app opened from the Finder has a short PATH: also look where Claude Code and Codex install themselves.
 fn search_dirs(home: &Path, path: &OsStr) -> Vec<PathBuf> {
     let usual = [home.join(".local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), home.join(".claude/local")];
     std::env::split_paths(path).chain(usual).collect()
 }
 
-pub fn find_claude(home: &Path, path: &OsStr) -> Option<PathBuf> {
-    search_dirs(home, path).into_iter().map(|d| d.join("claude")).find(|f| f.is_file())
+pub fn find(h: Harness, home: &Path, path: &OsStr) -> Option<PathBuf> {
+    let name = match h {
+        Harness::Claude => "claude",
+        Harness::Codex => "codex",
+    };
+    search_dirs(home, path).into_iter().map(|d| d.join(name)).find(|f| f.is_file())
 }
 
 /// Starts no session, loads no hook or MCP server, and sends nothing to the model.
@@ -81,7 +86,7 @@ fn claude_usage(exe: &Path, p: &Config, paths: &Paths, now: i64, limit: Duration
 }
 
 pub fn read_claude_usage(p: &Config, paths: &Paths, now: i64) -> Fetched {
-    match find_claude(&paths.home, &std::env::var_os("PATH").unwrap_or_default()) {
+    match find(Harness::Claude, &paths.home, &std::env::var_os("PATH").unwrap_or_default()) {
         Some(exe) => claude_usage(&exe, p, paths, now, Duration::from_secs(20)),
         None => unavailable("claude_not_found"),
     }
@@ -143,6 +148,33 @@ fn gateway_usage_within(env: &GatewayEnv, budget: Option<f64>, now: i64, limit: 
         }
     }
     unavailable("gateway_format")
+}
+
+fn api_config(env: &GatewayEnv, route: &str) -> String {
+    let base = env.base_url.trim_end_matches('/');
+    let url = format!("{}{route}", base.strip_suffix("/v1").unwrap_or(base));
+    format!("url = {}\nheader = {}\n", quoted(&url), quoted(&format!("Authorization: Bearer {}", env.token)))
+}
+
+/// Models the key gives access to.
+pub fn models(env: &GatewayEnv) -> Result<Vec<String>> {
+    let Some((200, body)) = curl(&api_config(env, "/v1/models")) else {
+        return err("no_models", "");
+    };
+    let v: Value = serde_json::from_str(&body).unwrap_or_default();
+    let mut ids: Vec<String> = v["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(Into::into)).collect();
+    ids.sort();
+    if ids.is_empty() { err("no_models", "") } else { Ok(ids) }
+}
+
+/// Codex only speaks the Responses API. The request names no model, so the gateway
+/// refuses it without running anything: only a missing route matters.
+pub fn check_responses(env: &GatewayEnv) -> Result<()> {
+    let post = "header = \"Content-Type: application/json\"\ndata = \"{}\"\n";
+    match curl(&(api_config(env, "/v1/responses") + post)) {
+        Some((404 | 405, _)) => err("no_responses", ""),
+        _ => Ok(()),
+    }
 }
 
 // ---- New versions ----
@@ -209,8 +241,9 @@ mod tests {
         let bin = d.path().join(".local/bin");
         fs::create_dir_all(&bin).unwrap();
         let f = fake(&bin, "");
-        assert_eq!(find_claude(d.path(), "/nowhere".as_ref()), Some(f.clone()));
-        assert_eq!(find_claude(Path::new("/nowhere"), bin.as_os_str()), Some(f));
+        assert_eq!(find(Harness::Claude, d.path(), "/nowhere".as_ref()), Some(f.clone()));
+        assert_eq!(find(Harness::Codex, d.path(), "/nowhere".as_ref()), None);
+        assert_eq!(find(Harness::Claude, Path::new("/nowhere"), bin.as_os_str()), Some(f));
     }
 
     #[test]
@@ -268,6 +301,20 @@ mod tests {
             }
         });
         url
+    }
+
+    #[test]
+    fn gateway_models_and_responses() {
+        let env = |answers| GatewayEnv { base_url: format!("{}/v1/", serve(answers)), token: "t".into(), model: None };
+        assert_eq!(models(&env(vec![(200, r#"{"data":[{"id":"gpt-5.4"},{"id":"claude-x"},{"no":1}]}"#)])).unwrap(), ["claude-x", "gpt-5.4"]);
+        assert_eq!(models(&env(vec![(401, "{}")])).unwrap_err().code, "no_models");
+        for (status, want) in [(404, Err("no_responses")), (405, Err("no_responses")), (400, Ok(())), (401, Ok(())), (403, Ok(()))] {
+            assert_eq!(check_responses(&env(vec![(status, "{}")])).map_err(|e| e.code), want, "{status}");
+        }
+        // Not reachable right now: says nothing about what the gateway offers.
+        assert_eq!(check_responses(&env(vec![])), Ok(()));
+        let text = api_config(&env(vec![]), "/v1/responses");
+        assert!(text.contains("/v1/responses\"") && !text.contains("/v1/v1"), "{text}");
     }
 
     #[test]

@@ -208,5 +208,9 @@
   "cli_trash": "Mettre à la corbeille",
   "cli_keep": "Garder",
   "cli_confirm": "Continuer ? [o/N]",
-  "error.secret_missing": "Cette clé n’est pas enregistrée dans le profil. Saisis-la de nouveau : {detail}"
+  "error.secret_missing": "Cette clé n’est pas enregistrée dans le profil. Saisis-la de nouveau : {detail}",
+  "error.codex_not_found": "La commande « codex » est introuvable{detail}",
+  "error.codex_config_invalid": "Ce config.toml est illisible, il n’a pas été modifié : {detail}",
+  "error.no_responses": "Cette passerelle ne propose pas l’API Responses (/v1/responses), dont Codex a besoin.{detail}",
+  "error.no_models": "La passerelle n’a donné aucune liste de modèles. Vérifie l’adresse et la clé, ou saisis le nom du modèle.{detail}"
 }

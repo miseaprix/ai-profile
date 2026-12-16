@@ -208,5 +208,9 @@
   "cli_trash": "Move to trash",
   "cli_keep": "Keep",
   "cli_confirm": "Continue? [y/N]",
-  "error.secret_missing": "This key is not stored in the profile. Enter it again: {detail}"
+  "error.secret_missing": "This key is not stored in the profile. Enter it again: {detail}",
+  "error.codex_not_found": "The 'codex' command was not found in PATH{detail}",
+  "error.codex_config_invalid": "This config.toml cannot be read, it was left untouched: {detail}",
+  "error.no_responses": "This gateway does not offer the Responses API (/v1/responses), which Codex needs.{detail}",
+  "error.no_models": "The gateway gave no list of models. Check the address and the key, or type the model's name.{detail}"
 }
