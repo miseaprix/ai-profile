@@ -31,7 +31,7 @@ async function translate() {
 
 export function iconOf(p) {
   if (p.icon) return el("img", { src: p.icon, alt: "", className: "icon" });
-  const initial = el("span", { className: "icon initial", textContent: [...p.name][0] }, );
+  const initial = el("span", { className: "icon initial", textContent: [...p.name][0] });
   initial.ariaHidden = "true";
   return initial;
 }
@@ -93,19 +93,21 @@ export function gaugesOf(p, compact) {
 
 // Launch and terminal buttons. `launch` lets the window guide a first sign-in.
 export function actionsOf(p, launch) {
-  const terminal = el("button", { textContent: t("terminal"), title: t("terminal_for", { name: p.name }) });
+  const terminal = el("button", { className: p.desktop_dir ? "" : "primary", textContent: t("terminal"), title: t("terminal_for", { name: p.name }) });
   terminal.onclick = () => run(terminal, () => invoke("open_terminal", { id: p.id }));
-  const extra = [];
-  if (p.orca) {
-    const orca = el("button", { textContent: "Orca", title: t("orca_for", { name: p.name }) });
-    orca.onclick = () => run(orca, () => invoke("open_orca", { id: p.id }));
-    extra.push(orca);
-  }
-  if (!p.desktop_dir) return [terminal, ...extra];
+  if (!p.desktop_dir) return [terminal];
   const main = el("button", { className: p.running ? "" : "primary", textContent: t(p.running ? "show" : "launch") });
   main.ariaLabel = `${main.textContent} ${p.name}`;
   main.onclick = () => run(main, () => launch(p), t("launching"));
-  return [terminal, ...extra, main];
+  return [terminal, main];
+}
+
+// One Orca per profile. Null when Orca is not installed.
+export function orcaButton(profile, open) {
+  if (!profile.orca) return null;
+  const b = el("button", { textContent: "Orca", title: t("orca_for", { name: profile.name }) });
+  b.onclick = () => run(b, () => open(profile));
+  return b;
 }
 
 export async function run(button, action, busy) {

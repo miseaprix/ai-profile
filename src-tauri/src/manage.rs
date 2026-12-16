@@ -128,13 +128,22 @@ pub fn rename_profile(paths: &Paths, id: &str, name: &str) -> Result<()> {
     })
 }
 
-/// Asks the gateway whether Codex can use it, before anything is written.
-fn check_codex(base_url: &str, token: String) -> Result<()> {
+/// Checked first: these go to curl as settings, where a quote or a line break would be a new one.
+fn gateway_env(base_url: &str, token: &str) -> Result<GatewayEnv> {
+    let (base_url, token) = (base_url.trim(), token.trim());
     check_url(base_url)?;
-    if !plain(&token) {
-        return err("gateway_token", "");
-    }
-    fetch::check_responses(&GatewayEnv { base_url: base_url.into(), token, model: None })
+    if plain(token) { Ok(GatewayEnv { base_url: base_url.into(), token: token.into(), model: None }) } else { err("gateway_token", "") }
+}
+
+/// A gateway that is not a configuration yet.
+pub fn gateway_to_try(paths: &Paths, profile: &str, base_url: &str, secret: &SecretChoice) -> Result<GatewayEnv> {
+    let store = Store::load(paths)?;
+    let token = match secret {
+        SecretChoice::Existing(id) if store.profile(profile)?.secrets.iter().any(|x| x.id == *id) => secrets::read(paths, profile, id)?,
+        SecretChoice::Existing(id) => return err("secret_missing", id),
+        SecretChoice::New { key, .. } => key.clone(),
+    };
+    gateway_env(base_url, &token)
 }
 
 /// Tells Codex about its gateway. The provider carries the name of the key.
@@ -150,13 +159,17 @@ fn model_name(model: Option<&str>) -> Option<String> {
     model.map(str::trim).filter(|m| !m.is_empty()).map(Into::into)
 }
 
-/// The key a new gateway uses, stored first when it is new.
+/// The key a new gateway uses, stored first when the profile does not have it.
 fn choose_secret(paths: &Paths, store: &mut Store, profile: &str, choice: SecretChoice) -> Result<String> {
     let p = store.profile_mut(profile)?;
     match choice {
         SecretChoice::Existing(id) if p.secrets.iter().any(|x| x.id == id) => Ok(id),
         SecretChoice::Existing(id) => err("secret_missing", id),
         SecretChoice::New { name, key } => {
+            let same = |x: &&Secret| secrets::read(paths, profile, &x.id).is_ok_and(|k| k == key.trim());
+            if let Some(known) = p.secrets.iter().find(same) {
+                return Ok(known.id.clone());
+            }
             let name = name.trim();
             let id = free(slug(name), |id| p.secrets.iter().any(|x| x.id == id));
             secrets::write(paths, profile, &id, &key)?;
@@ -169,11 +182,8 @@ fn choose_secret(paths: &Paths, store: &mut Store, profile: &str, choice: Secret
 pub fn create(paths: &Paths, mut n: NewConfig, exe: &Path) -> Result<String> {
     let claude = n.harness == Harness::Claude;
     if let Some(g) = n.gateway.as_ref().filter(|_| !claude) {
-        let token = match &g.secret {
-            SecretChoice::Existing(id) => secrets::read(paths, &Store::load(paths)?.profile(&n.profile)?.id, id)?,
-            SecretChoice::New { key, .. } => key.trim().into(),
-        };
-        check_codex(g.base_url.trim(), token)?;
+        // Asked before anything is written: Codex needs the Responses API.
+        fetch::check_responses(&gateway_to_try(paths, &n.profile, &g.base_url, &g.secret)?)?;
     }
     Store::update(paths, |store| {
         store.profile(&n.profile)?;
@@ -220,9 +230,9 @@ pub fn create(paths: &Paths, mut n: NewConfig, exe: &Path) -> Result<String> {
         if let Some(g) = n.gateway {
             let url = g.base_url.trim().to_string();
             check_url(&url)?;
-            let is_new = matches!(g.secret, SecretChoice::New { .. });
+            let known = store.profile(&n.profile)?.secrets.len();
             let secret = choose_secret(paths, store, &n.profile, g.secret)?;
-            new_key = is_new.then(|| paths.secret(&n.profile, &secret));
+            new_key = (store.profile(&n.profile)?.secrets.len() > known).then(|| paths.secret(&n.profile, &secret));
             (c.base_url, c.secret, c.model) = (Some(url), Some(secret), model_name(g.model.as_deref()));
             c.budget_usd = g.budget_usd.filter(|b| b.is_finite() && *b > 0.);
         }
@@ -262,10 +272,10 @@ pub fn set_connection(paths: &Paths, id: &str, base_url: &str, model: Option<&st
     let store = Store::load(paths)?;
     let c = store.get(id)?;
     let Some(env) = launch::gateway_env(paths, c)? else {
-        return err("secret_missing", &c.name);
+        return err("not_gateway", &c.name);
     };
     if c.harness == Harness::Codex {
-        check_codex(url, env.token)?;
+        fetch::check_responses(&gateway_env(url, &env.token)?)?;
     }
     Store::update(paths, |store| {
         let c = store.get_mut(id)?;
@@ -879,7 +889,7 @@ mod tests {
         let lib = gateway::dir_3p(&p.desktop_dir("compagnie")).join("configLibrary");
         assert!(fs::read_dir(lib).unwrap().any(|f| fs::read_to_string(f.unwrap().path()).unwrap().contains("https://gw2.test")));
         assert_eq!(set_connection(&p, "compagnie", "gw", None).unwrap_err().code, "gateway_url");
-        assert_eq!(set_connection(&p, "default", "https://gw.test", None).unwrap_err().code, "secret_missing");
+        assert_eq!(set_connection(&p, "default", "https://gw.test", None).unwrap_err().code, "not_gateway");
     }
 
     #[test]

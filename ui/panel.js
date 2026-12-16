@@ -1,4 +1,4 @@
-import { $, actionsOf, el, gaugesOf, iconOf, invoke, start, stateOf } from "./app.js";
+import { $, actionsOf, el, gaugesOf, iconOf, invoke, orcaButton, start, stateOf } from "./app.js";
 
 const launch = async (p) => {
   // A first sign-in needs the guide, which lives in the window.
@@ -7,17 +7,27 @@ const launch = async (p) => {
   await invoke("close_panel");
 };
 
+// What Orca changes, or what is left to set, is explained in the window.
+const openOrca = async (profile) => {
+  if (!profile.orca_opened) return invoke("show_window");
+  await invoke((await invoke("open_orca", { id: profile.id })) ? "close_panel" : "show_window");
+};
+
 $("#open").onclick = () => invoke("show_window");
 addEventListener("keydown", (e) => e.key === "Escape" && invoke("close_panel"));
 new ResizeObserver(() => invoke("panel_height", { height: Math.ceil($("#panel").getBoundingClientRect().height) })).observe($("#panel"));
 
+function row(p) {
+  const node = el("article", { className: "row" }, iconOf(p), el("div", { className: "who" }, el("h3", { textContent: p.name, title: p.name }), stateOf(p)), ...actionsOf(p, launch), gaugesOf(p, true));
+  node.dataset.color = p.color;
+  node.classList.toggle("running", p.running);
+  return node;
+}
+
 start(({ profiles }) => {
   $("#profiles").replaceChildren(
-    ...profiles.map((p) => {
-      const row = el("article", { className: "row" }, iconOf(p), el("div", { className: "who" }, el("h2", { textContent: p.name, title: p.name }), stateOf(p)), ...actionsOf(p, launch), gaugesOf(p, true));
-      row.dataset.color = p.color;
-      row.classList.toggle("running", p.running);
-      return row;
-    }),
+    ...profiles.filter((x) => x.configs.length).map((x) =>
+      el("section", {}, el("header", {}, el("h2", { textContent: x.name, title: x.name }), orcaButton(x, openOrca)), ...x.configs.map(row)),
+    ),
   );
 });

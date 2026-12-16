@@ -15,10 +15,16 @@
 <p id="notice" role="alert" hidden></p>
 <main id="profiles"></main>
 <p id="empty" class="quiet" data-t="empty" hidden></p>
+<p id="missing" class="quiet" hidden></p>
+<datalist id="models"></datalist>
 <div id="menu" popover role="menu"></div>
 
-<dialog id="d-profile"><form method="dialog">
+<dialog id="d-config"><form method="dialog">
   <h2></h2>
+  <fieldset class="f-new"><legend data-t="harness"></legend>
+    <label class="pick"><input type="radio" name="harness" value="claude" checked><span>Claude</span></label>
+    <label class="pick"><input type="radio" name="harness" value="codex"><span>Codex</span></label>
+  </fieldset>
   <label class="f-new"><span data-t="name"></span><input name="name" maxlength="40" autocomplete="off" spellcheck="false" required></label>
   <fieldset class="f-new"><legend data-t="type"></legend>
     <label class="pick"><input type="radio" name="kind" value="account" checked><span data-t="account"></span></label>
@@ -26,15 +32,20 @@
   </fieldset>
   <div class="f-gw">
     <label><span data-t="gateway_url"></span><input name="url" type="url" placeholder="https://" autocomplete="off" spellcheck="false"></label>
-    <label><span data-t="gateway_token"></span><input name="token" type="password" autocomplete="off" spellcheck="false"><small data-t="gateway_help"></small></label>
+    <label class="f-secret"><span data-t="gateway_token"></span><select name="secret"></select></label>
+    <label class="f-token"><span data-t="key_new"></span><input name="token" type="password" autocomplete="off" spellcheck="false"><small data-t="gateway_help"></small></label>
+    <label class="f-token"><span data-t="key_name"></span><input name="key_name" maxlength="40" autocomplete="off" spellcheck="false"><small data-t="key_name_help"></small></label>
+    <label><span data-t="model"></span><input name="model" list="models" autocomplete="off" spellcheck="false"><small class="models"></small></label>
     <label><span data-t="gateway_budget"></span><input name="budget" type="number" min="1" step="any" autocomplete="off"></label>
   </div>
   <fieldset class="f-icon"><legend data-t="icon"></legend>
     <div class="icon-edit">
       <img id="preview" width="80" height="80" alt="">
       <div>
-        <label class="pick"><input type="radio" name="style" value="color" checked><span data-t="icon_color"></span></label>
-        <label class="pick"><input type="radio" name="style" value="badge"><span data-t="icon_badge"></span></label>
+        <div class="f-style">
+          <label class="pick"><input type="radio" name="style" value="color" checked><span data-t="icon_color"></span></label>
+          <label class="pick"><input type="radio" name="style" value="badge"><span data-t="icon_badge"></span></label>
+        </div>
         <div id="colors" role="radiogroup"></div>
         <div id="badge">
           <label><span data-t="badge_text"></span><input name="badge_text" maxlength="8" autocomplete="off"></label>
@@ -46,7 +57,7 @@
   <fieldset class="f-new"><legend data-t="config_dir"></legend>
     <div class="folder"><span id="folder"></span><button type="button" id="folder-pick" data-t="folder_pick"></button><button type="button" id="folder-clear" data-t="folder_clear"></button></div>
     <small data-t="config_dir_help"></small>
-    <details class="why">
+    <details class="why f-claude">
       <summary data-t="config_why"></summary>
       <p data-t="config_what"></p>
       <ul>
@@ -64,7 +75,7 @@
       <p data-t="config_why_project"></p>
     </details>
   </fieldset>
-  <div class="f-new">
+  <div class="f-new f-claude">
     <label class="check"><input type="checkbox" name="isolate" checked><span data-t="isolate"></span></label>
     <div class="hint indent">
       <p data-t="isolate_help"></p>
@@ -75,7 +86,7 @@
       <p data-t="isolate_rest"></p>
     </div>
   </div>
-  <div class="f-new">
+  <div class="f-new f-claude">
     <label><span data-t="copy_settings"></span><select name="copy_from"></select></label>
     <div class="hint">
       <p data-t="copy_what"></p>
@@ -93,19 +104,41 @@
   <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary ok"></button></footer>
 </form></dialog>
 
-<dialog id="d-gateway"><form method="dialog">
+<dialog id="d-connection"><form method="dialog">
   <h2></h2>
   <label><span data-t="gateway_url"></span><input name="url" type="url" placeholder="https://" autocomplete="off" spellcheck="false" required></label>
-  <label><span data-t="gateway_token"></span><input name="token" type="password" autocomplete="off" spellcheck="false" required><small data-t="gateway_key_help"></small></label>
+  <label><span data-t="model"></span><input name="model" list="models" autocomplete="off" spellcheck="false"><small class="models"></small></label>
   <p class="error" role="alert"></p>
   <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary" data-t="save"></button></footer>
 </form></dialog>
 
-<dialog id="d-rename"><form method="dialog">
-  <h2 data-t="rename"></h2>
-  <label><span data-t="name"></span><input name="name" maxlength="40" autocomplete="off" spellcheck="false" required></label>
+<dialog id="d-key"><form method="dialog">
+  <h2></h2>
+  <label><span data-t="gateway_token"></span><select name="secret"></select></label>
+  <label><span data-t="key_new"></span><input name="token" type="password" autocomplete="off" spellcheck="false" required><small data-t="key_help"></small></label>
   <p class="error" role="alert"></p>
   <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary" data-t="save"></button></footer>
+</form></dialog>
+
+<dialog id="d-orca"><form method="dialog">
+  <h2></h2>
+  <p class="orca-state"></p>
+  <p class="quiet orca-first" data-t="orca_first"></p>
+  <div class="orca-manual hint">
+    <p data-t="orca_manual"></p>
+    <div class="folder"><span></span><button type="button" class="copy" data-t="copy"></button></div>
+    <p data-t="orca_manual_trust"></p>
+  </div>
+  <label class="check orca-hooks"><input type="checkbox" name="hooks"><span data-t="orca_hooks"></span><small data-t="orca_hooks_help"></small></label>
+  <p class="error" role="alert"></p>
+  <footer><button type="button" class="cancel" data-t="close"></button><button class="primary" data-t="orca_open"></button></footer>
+</form></dialog>
+
+<dialog id="d-rename"><form method="dialog">
+  <h2></h2>
+  <label><span data-t="name"></span><input name="name" maxlength="40" autocomplete="off" spellcheck="false" required></label>
+  <p class="error" role="alert"></p>
+  <footer><button type="button" class="cancel" data-t="cancel"></button><button class="primary ok"></button></footer>
 </form></dialog>
 
 <dialog id="d-import"><form method="dialog">

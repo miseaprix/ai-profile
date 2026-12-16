@@ -1,9 +1,10 @@
 //! Menu bar icon, windows, commands for the interface, and the watcher.
-use crate::error::{Error, Result};
-use crate::manage::{self, NewConfig, Removal};
-use crate::profile::{Color, DEFAULT, Kind, Paths, Config, Settings, Store};
+use crate::error::{Error, Result, err};
+use crate::manage::{self, NewConfig, Removal, SecretChoice};
+use crate::orca::{self, CodexState};
+use crate::profile::{Color, Config, DEFAULT, Harness, Kind, Paths, Profile, Settings, Store};
 use crate::usage::{self, Fetched, Latest};
-use crate::{fetch, icon, launch, notify, mac, procs};
+use crate::{fetch, icon, import, launch, mac, notify, procs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -56,28 +57,77 @@ fn t(app: &AppHandle, key: &str, name: &str) -> String {
 #[derive(Serialize)]
 struct View {
     #[serde(flatten)]
-    profile: Config,
+    config: Config,
     running: bool,
     icon: Option<String>,
     /// Never signed in: the interface guides the first sign-in.
     first_run: bool,
-    /// None: turned off for this profile.
+    /// None: turned off for this configuration.
     left: Option<usage::View>,
-    /// Shown when the address and key are changed. Never the key.
-    gateway_url: Option<String>,
-    /// Orca is installed and starts Claude by default: the profile can open in it.
-    orca: bool,
+}
+
+#[derive(Serialize)]
+struct ProfileView {
+    #[serde(flatten)]
+    profile: Profile,
+    configs: Vec<View>,
+    /// None: Orca is not installed.
+    orca: Option<CodexState>,
+    /// This profile's Orca has been opened before.
+    orca_opened: bool,
+    /// Command to give Orca by hand when the app cannot set it.
+    codex_command: PathBuf,
 }
 
 #[derive(Serialize)]
 struct State {
-    profiles: Vec<View>,
+    profiles: Vec<ProfileView>,
+    /// Profiles of claude-profile that can be taken over.
+    candidates: Vec<import::Candidate>,
+    /// Programs that are not installed, by their name in `install_page`.
+    missing: Vec<&'static str>,
     settings: Settings,
     claude_installed: bool,
     autostart: bool,
     terminals: Vec<&'static str>,
-    /// Config whose sign-in guide was requested from the panel.
+    /// Configuration whose sign-in guide was requested from the panel.
     login: Option<String>,
+}
+
+fn profile_views(paths: &Paths, store: &Store, open: &[procs::Proc], known: &HashMap<String, Latest>, now: i64) -> Vec<ProfileView> {
+    let view = |c: &Config| View {
+        left: c.usage.then(|| known.get(&c.id).cloned().unwrap_or_default().view(now)),
+        running: procs::running(open, c, paths).is_some(),
+        icon: std::fs::read(paths.small_icon(&c.id)).ok().map(|b| data_url(&b)),
+        first_run: launch::needs_login(c),
+        config: c.clone(),
+    };
+    let profile = |p: &Profile| ProfileView {
+        configs: store.configs.iter().filter(|c| c.profile == p.id).map(view).collect(),
+        orca: paths.orca_app.exists().then(|| orca::codex_state(paths, store, &p.id)),
+        orca_opened: p.id == DEFAULT || orca::opened(paths, &p.id),
+        codex_command: orca::wrapper(paths, &p.id),
+        profile: p.clone(),
+    };
+    store.profiles.iter().map(profile).collect()
+}
+
+fn missing(paths: &Paths) -> Vec<&'static str> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = |h| fetch::find(h, &paths.home, &path).is_some();
+    let all = [("claude", found(Harness::Claude)), ("claude-desktop", paths.claude_app.exists()), ("codex", found(Harness::Codex)), ("orca", paths.orca_app.exists())];
+    all.into_iter().filter(|(_, there)| !there).map(|(name, _)| name).collect()
+}
+
+/// Official page to install a program from.
+fn install_page(name: &str) -> Result<&'static str> {
+    Ok(match name {
+        "claude" => "https://code.claude.com/docs/en/setup",
+        "claude-desktop" => "https://claude.com/download",
+        "codex" => "https://developers.openai.com/codex/cli",
+        "orca" => "https://orca.dev",
+        _ => return err("not_found", name),
+    })
 }
 
 fn data_url(png: &[u8]) -> String {
@@ -98,18 +148,10 @@ fn state(app: AppHandle, window: WebviewWindow, paths: P) -> Result<State> {
         let _ = icon::claude_icon(&paths).and_then(|i| manage::save_icon(&paths, DEFAULT, &i));
     }
     let (now, known) = (now(), app.state::<Usage>().0.lock().unwrap().clone());
-    let orca_installed = paths.orca_app.exists();
-    let profiles = store.configs.into_iter().map(|p| View {
-        left: p.usage.then(|| known.get(&p.id).cloned().unwrap_or_default().view(now)),
-        gateway_url: p.base_url.clone(),
-        running: procs::running(&open, &p, &paths).is_some(),
-        icon: std::fs::read(paths.small_icon(&p.id)).ok().map(|b| data_url(&b)),
-        first_run: launch::needs_login(&p),
-        orca: orca_installed,
-        profile: p,
-    });
     Ok(State {
-        profiles: profiles.collect(),
+        profiles: profile_views(&paths, &store, &open, &known, now),
+        candidates: import::scan(&paths, &store),
+        missing: missing(&paths),
         settings: store.settings,
         claude_installed: paths.claude_app.exists(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
@@ -125,8 +167,72 @@ fn open_desktop(app: AppHandle, paths: P, id: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn open_orca(paths: P, id: String) -> Result<()> {
-    crate::orca::open(&paths, &id).map(drop)
+fn open_orca(app: AppHandle, paths: P, id: String) -> Result<bool> {
+    let ready = orca::open(&paths, &id)?;
+    changed(&app)?;
+    Ok(ready)
+}
+
+#[tauri::command(async)]
+fn set_orca_hooks(app: AppHandle, paths: P, id: String, on: bool) -> Result<()> {
+    orca::set_hooks(&paths, &id, on)?;
+    changed(&app)
+}
+
+#[tauri::command(async)]
+fn open_install(name: String) -> Result<()> {
+    std::process::Command::new("/usr/bin/open").arg(install_page(&name)?).status()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn create_profile(app: AppHandle, paths: P, name: String) -> Result<String> {
+    let id = manage::create_profile(&paths, &name)?;
+    changed(&app)?;
+    Ok(id)
+}
+
+#[tauri::command(async)]
+fn rename_profile(app: AppHandle, paths: P, id: String, name: String) -> Result<()> {
+    manage::rename_profile(&paths, &id, &name)?;
+    changed(&app)
+}
+
+#[tauri::command(async)]
+fn profile_removal_plan(paths: P, id: String, keep_data: bool) -> Result<Removal> {
+    manage::plan_profile_removal(&paths, &Store::load(&paths)?, &id, keep_data)
+}
+
+#[tauri::command(async)]
+fn remove_profile(app: AppHandle, paths: P, id: String, keep_data: bool) -> Result<()> {
+    manage::remove_profile(&paths, &id, keep_data, &exe()?)?;
+    changed(&app)
+}
+
+#[tauri::command(async)]
+fn import_profiles(app: AppHandle, paths: P, ids: Vec<String>) -> Result<()> {
+    let exe = exe()?;
+    let done = ids.iter().try_for_each(|id| import::import(&paths, id, &exe));
+    changed(&app)?;
+    done
+}
+
+/// Models a gateway offers, with a key of the profile or one being typed.
+#[tauri::command(async)]
+fn gateway_models(paths: P, profile: String, base_url: String, secret: SecretChoice) -> Result<Vec<String>> {
+    fetch::models(&manage::gateway_to_try(&paths, &profile, &base_url, &secret)?)
+}
+
+#[tauri::command(async)]
+fn set_connection(app: AppHandle, paths: P, id: String, base_url: String, model: Option<String>) -> Result<()> {
+    manage::set_connection(&paths, &id, &base_url, model.as_deref())?;
+    changed(&app)
+}
+
+#[tauri::command(async)]
+fn set_main(app: AppHandle, paths: P, id: String) -> Result<()> {
+    manage::set_main(&paths, &id, &exe()?)?;
+    changed(&app)
 }
 
 #[tauri::command(async)]
@@ -478,6 +584,7 @@ fn now() -> i64 {
 
 fn fetch_usage(paths: &Paths, p: &Config) -> Fetched {
     match (p.kind, launch::gateway_env(paths, p)) {
+        (Kind::Account, _) if p.harness == Harness::Codex => Fetched::Unavailable("no_limits".into()),
         (Kind::Account, _) => fetch::read_claude_usage(p, paths, now()),
         (Kind::Gateway, Ok(Some(env))) => fetch::gateway_usage(&env, p.budget_usd, now()),
         (Kind::Gateway, _) => Fetched::Unavailable("env".into()),
@@ -589,7 +696,10 @@ impl StrayGuard {
 fn watch(app: &AppHandle) {
     let paths = app.state::<Paths>().inner().clone();
     if let (Ok(store), Ok(exe)) = (Store::load(&paths), exe()) {
-        // The app may have moved since the launchers were written.
+        // The app may have moved since the launchers and Orca's scripts were written.
+        for p in &store.profiles {
+            let _ = orca::write_wrapper(&paths, &store, &p.id, &exe);
+        }
         for p in store.configs.iter().filter(|p| !p.is_default() && p.desktop_dir.is_some()) {
             // An icon can be missing: drawn by a copy of the app that ran inside another app's container.
             let missing = !paths.icon(&p.id).exists();
@@ -655,7 +765,8 @@ pub fn run(hidden: bool) {
         .manage(Usage::default())
         .manage(PendingLogin::default())
         .invoke_handler(tauri::generate_handler![
-            state, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_secret, removal_plan, quit_profile,
+            state, create_profile, rename_profile, profile_removal_plan, remove_profile, import_profiles, gateway_models, set_connection, set_main,
+            set_orca_hooks, open_install, open_desktop, open_orca, open_terminal, create, rename, change_icon, preview_icon, set_secret, removal_plan, quit_profile,
             remove, reveal, pick_folder, other_claudes, set_settings, i18n, show_window, panel_height, close_panel,
             login_claude, refresh_usage, set_usage, check_update, open_page, show_settings,
             notifications, ask_notifications, notification_settings, test_notification
@@ -694,6 +805,35 @@ mod tests {
         let mut v: Vec<_> = s.split('{').skip(1).filter_map(|x| x.split('}').next()).collect();
         v.sort();
         v
+    }
+
+    #[test]
+    fn views_never_hold_a_key() {
+        let d = tempfile::tempdir().unwrap();
+        let p = crate::profile::testing::paths(d.path());
+        let exe = Path::new("/x/ai-profile");
+        manage::create_profile(&p, "Compagnie").unwrap();
+        let new = serde_json::json!({"id": null, "profile": "compagnie", "harness": "claude", "name": "Compagnie", "color": "blue", "badge": null,
+            "gateway": {"base_url": "https://gw.test", "secret": {"new": {"name": "CompagnieGPT", "key": "SECRET"}}, "model": "m1"}});
+        manage::create(&p, serde_json::from_value(new).unwrap(), exe).unwrap();
+        let store = Store::load(&p).unwrap();
+        let v = serde_json::to_value(profile_views(&p, &store, &[], &HashMap::new(), 0)).unwrap();
+        assert!(!v.to_string().contains("SECRET"));
+        assert_eq!((&v[0]["id"], v[0]["configs"].as_array().unwrap().len()), (&"default".into(), 2));
+        assert_eq!((&v[1]["name"], &v[1]["secrets"][0]["name"], &v[1]["configs"][0]["base_url"]), (&"Compagnie".into(), &"CompagnieGPT".into(), &"https://gw.test".into()));
+        // Orca is not installed here.
+        assert!(v[1]["orca"].is_null());
+        std::fs::create_dir_all(&p.orca_app).unwrap();
+        let v = serde_json::to_value(profile_views(&p, &store, &[], &HashMap::new(), 0)).unwrap();
+        assert_eq!((&v[0]["orca"], &v[1]["orca"], &v[1]["orca_opened"]), (&"ready".into(), &"missing".into(), &false.into()));
+    }
+
+    #[test]
+    fn install_links_are_fixed() {
+        for name in ["claude", "claude-desktop", "codex", "orca"] {
+            assert!(install_page(name).unwrap().starts_with("https://"));
+        }
+        assert_eq!(install_page("https://evil.test").unwrap_err().code, "not_found");
     }
 
     #[test]

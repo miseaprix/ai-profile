@@ -1,8 +1,10 @@
-import { $, actionsOf, el, errorText, gaugesOf, iconOf, invoke, notice, run, start, stateOf, t } from "./app.js";
+import { $, actionsOf, el, errorText, gaugesOf, iconOf, invoke, notice, orcaButton, run, start, stateOf, t } from "./app.js";
 
 const COLORS = ["orange", "red", "amber", "green", "cyan", "blue", "violet", "pink"];
 let state;
 let importOffered = false;
+const configs = () => state.profiles.flatMap((p) => p.configs);
+const profileOf = (c) => state.profiles.find((p) => p.id === c.profile);
 
 // ---- Dialogs ----
 
@@ -34,7 +36,7 @@ function ask(id, submit, onClose) {
   return form.elements;
 }
 
-const hasExtraDesktop = () => state.profiles.some((p) => p.id !== "default" && p.desktop_dir);
+const hasExtraDesktop = () => configs().some((c) => c.id !== "default" && c.desktop_dir);
 const saveSettings = (change, autostart = state.autostart) => invoke("set_settings", { settings: { ...state.settings, ...change }, autostart });
 
 // The badge is drawn here, so that any image, letter or emoji becomes one small PNG.
@@ -72,13 +74,46 @@ async function badgePng(f) {
 
 const iconChoice = async (f) => ({ color: f.color.value, badge: f.style.value === "badge" ? await badgePng(f) : null });
 
-// Creation and icon change share one form.
-function profileDialog(profile) {
-  const dialog = $("#d-profile");
+// Suggestions only: any model can be typed. `source` gives the address and key, or null.
+function suggestModels(dialog, source) {
+  const help = $(".models", dialog);
+  $("#models").replaceChildren();
+  help.textContent = t("model_help");
+  let turn = 0;
+  let asked;
+  return async () => {
+    const from = source();
+    const key = JSON.stringify(from);
+    if (key === asked) return;
+    asked = key;
+    const mine = ++turn;
+    $("#models").replaceChildren();
+    help.textContent = t("model_help");
+    if (!from) return;
+    try {
+      const models = await invoke("gateway_models", from);
+      if (mine !== turn) return;
+      $("#models").replaceChildren(...models.map((value) => el("option", { value })));
+      help.textContent = t("model_found", { n: models.length });
+    } catch (e) {
+      if (mine === turn) help.textContent = errorText(e);
+    }
+  };
+}
+
+function freeName(profile, harness) {
+  const taken = configs().map((c) => c.name.toLowerCase());
+  const base = profile.id === "default" ? "" : harness === "codex" ? `${profile.name} Codex` : profile.name;
+  return taken.includes(base.toLowerCase()) ? "" : base;
+}
+
+// Creation in a profile, or icon change of an existing configuration.
+function configDialog(profile, config) {
+  const dialog = $("#d-config");
   const form = $("form", dialog);
   form.reset();
-  $("h2", dialog).textContent = profile ? `${t("change_icon")} : ${profile.name}` : t("new");
-  $(".ok", dialog).textContent = t(profile ? "save" : "create");
+  $("h2", dialog).textContent = config ? `${t("change_icon")} : ${config.name}` : t("config_title", { name: profile.name });
+  $(".ok", dialog).textContent = t(config ? "save" : "create");
   $("#colors").replaceChildren(
     ...COLORS.map((color) => {
       const label = el("label", { title: t(`color_${color}`) }, el("input", { type: "radio", name: "color", value: color, ariaLabel: t(`color_${color}`) }));
@@ -87,22 +122,30 @@ function profileDialog(profile) {
     }),
   );
   const f = form.elements;
-  f.color.value = profile?.color ?? COLORS.filter((c) => !state.profiles.some((p) => p.color === c))[0] ?? "violet";
-  if (profile) {
-    f.name.value = profile.name;
-    f.style.value = profile.icon_style;
+  f.color.value = config?.color ?? COLORS.filter((c) => !configs().some((p) => p.color === c))[0] ?? "violet";
+  if (config) {
+    f.harness.value = config.harness;
+    f.style.value = config.icon_style;
   }
-  for (const n of dialog.querySelectorAll(".f-new")) n.hidden = !!profile;
-  $(".f-icon", dialog).hidden = !state.claude_installed;
-  $(".f-auto", dialog).hidden = !!profile || hasExtraDesktop() || state.autostart;
+  f.name.value = config ? config.name : freeName(profile, "claude");
+  let named = false;
+  f.name.oninput = () => (named = true);
+
+  f.secret.replaceChildren(
+    ...profile.secrets.map((x) => el("option", { value: x.id, textContent: x.name })),
+    el("option", { value: "", textContent: t("key_add") }),
+  );
+  f.url.value = profile.configs.find((c) => c.base_url)?.base_url ?? "";
+  const secret = () => (f.secret.value ? { existing: f.secret.value } : { new: { name: f.key_name.value.trim() || profile.name, key: f.token.value.trim() } });
+  const models = suggestModels(dialog, () => (f.url.value.trim() && (f.secret.value || f.token.value.trim()) ? { profile: profile.id, baseUrl: f.url.value.trim(), secret: secret() } : null));
 
   f.copy_from.replaceChildren(
     el("option", { value: "", textContent: t("copy_none") }),
-    ...state.profiles.map((p) => el("option", { value: p.id, textContent: p.name })),
+    ...configs().filter((c) => c.harness === "claude").map((c) => el("option", { value: c.id, textContent: c.name })),
   );
   let folder = null;
   const showFolder = () => {
-    $("#folder").textContent = folder ?? t("folder_default");
+    $("#folder").textContent = folder ?? t("folder_default", { profile: profile.id });
     $("#folder-clear").hidden = !folder;
   };
   $("#folder-pick").onclick = async () => {
@@ -117,11 +160,24 @@ function profileDialog(profile) {
 
   let turn = 0;
   const update = async () => {
-    const gateway = !profile && f.kind.value === "gateway";
+    const claude = f.harness.value === "claude";
+    const gateway = !config && f.kind.value === "gateway";
+    const drawn = claude && state.claude_installed;
+    if (!config && !named) f.name.value = freeName(profile, f.harness.value);
+    for (const n of dialog.querySelectorAll(".f-claude")) n.hidden = !claude;
+    for (const n of dialog.querySelectorAll(".f-new")) n.hidden = !!config || (n.classList.contains("f-claude") && !claude);
+    $(".f-auto", dialog).hidden = !!config || !claude || !state.claude_installed || hasExtraDesktop() || state.autostart;
     $(".f-gw", dialog).hidden = !gateway;
-    f.url.required = f.token.required = gateway;
-    $("#badge").hidden = f.style.value !== "badge";
-    if (!state.claude_installed) return;
+    $(".f-secret", dialog).hidden = !profile.secrets.length;
+    for (const n of dialog.querySelectorAll(".f-token")) n.hidden = !!f.secret.value;
+    f.url.required = gateway;
+    f.token.required = gateway && !f.secret.value;
+    // Codex's own default model is rarely one a gateway offers.
+    f.model.required = gateway && !claude;
+    $("#preview").hidden = $(".f-style", dialog).hidden = !drawn;
+    $("#badge").hidden = !drawn || f.style.value !== "badge";
+    if (gateway) models();
+    if (!drawn) return;
     const mine = ++turn;
     try {
       const src = await invoke("preview_icon", await iconChoice(f));
@@ -134,27 +190,47 @@ function profileDialog(profile) {
   form.onchange = update;
   update();
 
-  ask("#d-profile", async () => {
-    const icon = state.claude_installed ? await iconChoice(f) : { color: f.color.value, badge: null };
-    if (profile) return invoke("change_icon", { id: profile.id, ...icon });
-    const gateway = f.kind.value === "gateway";
+  ask("#d-config", async () => {
+    const claude = f.harness.value === "claude";
+    const icon = claude && state.claude_installed ? await iconChoice(f) : { color: f.color.value, badge: null };
+    if (config) return invoke("change_icon", { id: config.id, ...icon });
     const autostart = !$(".f-auto", dialog).hidden && f.autostart.checked;
-    const gw = gateway ? { base_url: f.url.value.trim(), token: f.token.value.trim(), budget_usd: f.budget.valueAsNumber || null } : null;
+    const gateway = f.kind.value === "gateway" ? { base_url: f.url.value.trim(), secret: secret(), model: f.model.value.trim() || null, budget_usd: f.budget.valueAsNumber || null } : null;
     await invoke("create", {
-      new: { id: null, name: f.name.value.trim(), kind: f.kind.value, gateway: gw, copy_from: f.copy_from.value || null, config_dir: folder, isolate: f.isolate.checked, ...icon },
+      new: {
+        id: null, profile: profile.id, harness: f.harness.value, name: f.name.value.trim(), gateway, config_dir: folder,
+        copy_from: claude ? f.copy_from.value || null : null, isolate: claude && f.isolate.checked, ...icon,
+      },
     });
     if (autostart) await saveSettings({}, true);
   });
 }
 
+function nameDialog(title, ok, value, submit, onClose) {
+  $("#d-rename h2").textContent = title;
+  $("#d-rename .ok").textContent = ok;
+  const f = ask("#d-rename", (f) => submit(f.name.value.trim()), onClose);
+  f.name.value = value;
+  f.name.select();
+}
+
+// A profile is only useful with a configuration: its form follows.
+function newProfile() {
+  let id;
+  nameDialog(t("new"), t("continue"), "", async (name) => {
+    id = await invoke("create_profile", { name });
+    state = await invoke("state");
+  }, (done) => done && configDialog(state.profiles.find((p) => p.id === id)));
+}
+
 function importDialog() {
   importOffered = true;
   $("#candidates").replaceChildren(
-    ...state.candidates.map(({ profile, checked, history_notice }) =>
+    ...state.candidates.map(({ id, name, gateway }) =>
       el("label", { className: "check" },
-        el("input", { type: "checkbox", value: profile.id, checked }),
-        el("span", { textContent: profile.name }),
-        el("small", { textContent: history_notice ? t("import_history") : t("terminal_only") }),
+        el("input", { type: "checkbox", value: id, checked: true }),
+        el("span", { textContent: name }),
+        el("small", { textContent: t(gateway ? "gateway" : "account") }),
       ),
     ),
   );
@@ -184,33 +260,77 @@ function loginDialog(p) {
   others().catch(failed);
 }
 
-function gatewayDialog(p) {
-  $("#d-gateway h2").textContent = t("gateway_title", { name: p.name });
-  const f = ask("#d-gateway", async (f) => {
-    await invoke("set_gateway", { id: p.id, baseUrl: f.url.value.trim(), token: f.token.value.trim() });
-    notice(t("key_updated", { name: p.name }));
-  });
-  f.url.value = p.gateway_url ?? "";
+function connectionDialog(c) {
+  const dialog = $("#d-connection");
+  $("h2", dialog).textContent = t("connection_title", { name: c.name });
+  const f = ask("#d-connection", (f) => invoke("set_connection", { id: c.id, baseUrl: f.url.value.trim(), model: f.model.value.trim() || null }));
+  f.url.value = c.base_url ?? "";
+  f.model.value = c.model ?? "";
+  f.model.required = c.harness === "codex";
+  const models = suggestModels(dialog, () => (f.url.value.trim() ? { profile: c.profile, baseUrl: f.url.value.trim(), secret: { existing: c.secret } } : null));
+  f.url.onchange = models;
+  models();
+}
+
+function keyDialog(profile) {
+  $("#d-key h2").textContent = t("key_title", { name: profile.name });
+  const f = ask("#d-key", async (f) => {
+    await invoke("set_secret", { profile: profile.id, secret: f.secret.value, key: f.token.value.trim() });
+    notice(t("key_updated", { name: f.secret.selectedOptions[0].textContent }));
+  }, () => (f.token.value = ""));
+  f.secret.replaceChildren(...profile.secrets.map((x) => el("option", { value: x.id, textContent: x.name })));
   f.token.value = "";
   f.token.focus();
 }
 
-function renameDialog(p) {
-  const f = ask("#d-rename", (f) => invoke("rename", { id: p.id, name: f.name.value.trim() }));
-  f.name.value = p.name;
-  f.name.select();
+// ---- Orca ----
+
+async function openOrca(profile) {
+  if (!profile.orca_opened) return orcaDialog(profile);
+  if (!(await invoke("open_orca", { id: profile.id }))) orcaDialog(profile, true);
 }
 
-function removeDialog(p) {
+// What this profile's Orca runs. `manual`: the app could not set its Codex command.
+function orcaDialog(profile, manual = false) {
+  const dialog = $("#d-orca");
+  $("h2", dialog).textContent = t("orca_title", { name: profile.name });
+  $(".orca-state", dialog).textContent = t(manual ? "orca_codex_manual" : `orca_codex_${profile.orca}`);
+  $(".orca-first", dialog).hidden = profile.orca_opened;
+  $(".orca-manual", dialog).hidden = !manual;
+  $(".orca-manual .folder span", dialog).textContent = profile.codex_command;
+  const copy = $(".copy", dialog);
+  copy.textContent = t("copy");
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(profile.codex_command);
+    copy.textContent = t("copied");
+  };
+  $(".orca-hooks", dialog).hidden = profile.orca === "missing";
+  const f = ask("#d-orca", async () => {
+    if (!(await invoke("open_orca", { id: profile.id }))) setTimeout(() => orcaDialog({ ...profile, orca_opened: true }, true));
+  });
+  f.hooks.checked = profile.orca_hooks;
+  f.hooks.onchange = async () => {
+    $(".error", dialog).textContent = "";
+    try {
+      await invoke("set_orca_hooks", { id: profile.id, on: f.hooks.checked });
+    } catch (e) {
+      f.hooks.checked = !f.hooks.checked;
+      $(".error", dialog).textContent = errorText(e);
+    }
+  };
+}
+
+// `whole`: a profile with all its configurations, rather than one of them.
+function removeDialog(p, whole = false) {
   const dialog = $("#d-remove");
   $("h2", dialog).textContent = t("remove_title", { name: p.name });
-  const f = ask("#d-remove", (f) => invoke("remove", { id: p.id, keepData: f.keep.checked }));
-  f.keep.checked = p.imported;
+  const f = ask("#d-remove", (f) => invoke(whole ? "remove_profile" : "remove", { id: p.id, keepData: f.keep.checked }));
+  f.keep.checked = whole ? p.configs.some((c) => c.imported) : p.imported;
   const plan = async () => {
     $(".error", dialog).textContent = "";
     $("dl", dialog).replaceChildren();
     try {
-      const r = await invoke("removal_plan", { id: p.id, keepData: f.keep.checked });
+      const r = await invoke(whole ? "profile_removal_plan" : "removal_plan", { id: p.id, keepData: f.keep.checked });
       const part = (key, dirs) => (dirs.length ? [el("dt", { textContent: t(key) }), ...dirs.map((d) => el("dd", { textContent: d }))] : []);
       $("dl", dialog).replaceChildren(...part("remove_trash", r.trash), ...part("remove_delete", r.delete), ...part("remove_keep", r.keep));
       $(".danger", dialog).disabled = false;
@@ -237,17 +357,34 @@ function removeDialog(p) {
 
 const launch = (p) => (p.first_run ? loginDialog(p) : invoke("open_desktop", { id: p.id }));
 
-function openMenu(p, button) {
+function configMenu(c) {
+  const own = !["default", "default-codex"].includes(c.id);
+  const claude = c.harness === "claude";
+  const several = profileOf(c).configs.filter((x) => x.harness === c.harness).length > 1;
+  return [
+    ["rename", () => nameDialog(t("rename"), t("save"), c.name, (name) => invoke("rename", { id: c.id, name }))],
+    own && (!claude || state.claude_installed) && [claude ? "change_icon" : "change_color", () => configDialog(profileOf(c), c)],
+    own && c.kind === "gateway" && ["connection", () => connectionDialog(c)],
+    c.profile !== "default" && several && !c.main && ["set_main", () => invoke("set_main", { id: c.id })],
+    own && c.desktop_dir && c.kind === "account" && ["reconnect", () => loginDialog(c)],
+    own && c.running && ["quit_profile", () => invoke("quit_profile", { id: c.id })],
+    ["reveal", () => invoke("reveal", { id: c.id })],
+    own && ["remove", () => removeDialog(c)],
+  ];
+}
+
+function profileMenu(p) {
   const own = p.id !== "default";
-  const items = [
-    ["rename", () => renameDialog(p)],
-    own && state.claude_installed && ["change_icon", () => profileDialog(p)],
-    own && p.kind === "gateway" && ["update_key", () => gatewayDialog(p)],
-    own && p.desktop_dir && p.kind === "account" && ["reconnect", () => loginDialog(p)],
-    own && p.running && ["quit_profile", () => invoke("quit_profile", { id: p.id })],
-    ["reveal", () => invoke("reveal", { id: p.id })],
-    own && ["remove", () => removeDialog(p)],
-  ].filter(Boolean);
+  return [
+    ["rename", () => nameDialog(t("rename"), t("save"), p.name, (name) => invoke("rename_profile", { id: p.id, name }))],
+    p.secrets.length > 0 && ["change_key", () => keyDialog(p)],
+    own && p.orca && ["orca_codex", () => orcaDialog(p)],
+    own && ["remove", () => removeDialog(p, true)],
+  ];
+}
+
+function openMenu(list, button) {
+  const items = list.filter(Boolean);
   const menu = $("#menu");
   menu.replaceChildren(
     ...items.map(([key, action]) => {
@@ -277,39 +414,58 @@ function openMenu(p, button) {
   menu.firstChild.focus();
 }
 
-function card(p) {
-  const more = el("button", { className: "more", textContent: "⋯", ariaLabel: t("more", { name: p.name }), ariaHasPopup: "menu" });
-  more.onclick = () => openMenu(p, more);
-  const warning = p.env_warning && el("p", { className: "warning", textContent: `${t("env_warning")} ` });
-  if (warning) {
-    const fix = el("button", { textContent: t("env_fix") });
-    fix.onclick = () => run(fix, () => invoke("fix_env_permissions", { id: p.id }));
-    warning.append(fix);
-  }
+function moreButton(name, list) {
+  const more = el("button", { className: "more", textContent: "⋯", ariaLabel: t("more", { name }), ariaHasPopup: "menu" });
+  more.onclick = () => openMenu(list(), more);
+  return more;
+}
+
+function card(c, several) {
+  const about = [c.harness === "codex" ? "Codex" : "Claude", t(c.kind), several && c.main && t("main")].filter(Boolean).join(" · ");
   const node = el("article", { className: "card" },
-    iconOf(p),
-    el("div", { className: "who" }, el("h2", { textContent: p.name, title: p.name }), el("p", { textContent: t(p.kind) }), stateOf(p)),
-    more,
-    gaugesOf(p),
-    warning || null,
-    el("footer", {}, ...actionsOf(p, launch)),
+    iconOf(c),
+    el("div", { className: "who" }, el("h3", { textContent: c.name, title: c.name }), el("p", { textContent: about }), stateOf(c)),
+    moreButton(c.name, () => configMenu(c)),
+    gaugesOf(c),
+    el("footer", {}, ...actionsOf(c, launch)),
   );
-  node.dataset.color = p.color;
-  node.classList.toggle("running", p.running);
+  node.dataset.color = c.color;
+  node.classList.toggle("running", c.running);
   return node;
 }
 
-$("#new").onclick = () => profileDialog();
+function section(p) {
+  const add = el("button", { textContent: t("config_add"), ariaLabel: `${t("config_add")} : ${p.name}` });
+  add.onclick = () => configDialog(p);
+  const several = (c) => p.id !== "default" && p.configs.filter((x) => x.harness === c.harness).length > 1;
+  return el("section", { className: "profile", ariaLabel: p.name },
+    el("header", {}, el("h2", { textContent: p.name, title: p.name }), orcaButton(p, openOrca), add, moreButton(p.name, () => profileMenu(p))),
+    p.configs.length ? el("div", { className: "cards" }, ...p.configs.map((c) => card(c, several(c)))) : el("p", { className: "quiet", textContent: t("profile_empty") }),
+  );
+}
+
+// Programs to install, each with its official page.
+function drawMissing(names) {
+  const label = { claude: "Claude Code", "claude-desktop": "Claude Desktop", codex: "Codex", orca: "Orca" };
+  $("#missing").hidden = !names.length;
+  $("#missing").replaceChildren(t("missing"), ...names.map((name) => {
+    const b = el("button", { textContent: label[name], title: t("install", { name: label[name] }) });
+    b.onclick = () => run(b, () => invoke("open_install", { name }));
+    return b;
+  }));
+}
+
+$("#new").onclick = newProfile;
 $("#settings").onclick = () => invoke("show_settings");
 $("#import").onclick = importDialog;
 
 start((s) => {
   state = s;
-  $("#profiles").replaceChildren(...s.profiles.map(card));
+  $("#profiles").replaceChildren(...s.profiles.map(section));
   $("#empty").hidden = s.profiles.length > 1;
   $("#import").hidden = !s.candidates.length;
-  if (!s.claude_installed) notice(t("no_claude"));
-  const login = s.profiles.find((p) => p.id === s.login);
+  drawMissing(s.missing);
+  const login = configs().find((c) => c.id === s.login);
   if (login && !$("dialog[open]")) return loginDialog(login);
-  if (s.candidates.length && !s.settings.import_seen && !importOffered) importDialog();
+  if (s.candidates.length && !s.settings.import_seen && !importOffered && !$("dialog[open]")) importDialog();
 });

@@ -2,6 +2,8 @@ import { $, connectButton, el, errorText, i18n, invoke, notice, run, start, t } 
 
 const PROJECT = "https://github.com/miseaprix/ai-profile";
 let state;
+// Configurations whose numbers can be read.
+let configs = [];
 let drawn;
 let drawnProfiles;
 
@@ -92,7 +94,7 @@ const fill = (id, list, value) => $(id).replaceChildren(...list.map(([v, text]) 
 
 function usageOf(p) {
   const on = el("input", { type: "checkbox", className: "switch", checked: p.usage, ariaLabel: t("show_usage", { name: p.name }) });
-  const budget = el("input", { type: "number", min: "1", step: "any", value: p.budget_usd ?? "", placeholder: p.env_budget ?? "", ariaLabel: t("budget_for", { name: p.name }) });
+  const budget = el("input", { type: "number", min: "1", step: "any", value: p.budget_usd ?? "", ariaLabel: t("budget_for", { name: p.name }) });
   on.onchange = budget.onchange = () => save(() => invoke("set_usage", { id: p.id, usage: on.checked, budgetUsd: budget.valueAsNumber || null }));
   const problem = p.left?.problem;
   const status = p.usage && (problem ? t(`usage.${problem}`) : t("connected"));
@@ -104,21 +106,22 @@ function usageOf(p) {
 }
 
 function drawProfiles() {
-  const shown = JSON.stringify([i18n.lang, state.profiles.map((p) => [p.id, p.name, p.usage, p.budget_usd, p.env_budget, p.left?.problem])]);
+  const shown = JSON.stringify([i18n.lang, configs.map((p) => [p.id, p.name, p.usage, p.budget_usd, p.left?.problem])]);
   if (shown === drawnProfiles || document.activeElement?.type === "number") return;
   drawnProfiles = shown;
-  $("#profiles").replaceChildren(...state.profiles.map(usageOf));
+  $("#profiles").replaceChildren(...configs.map(usageOf));
 }
 // A budget being typed is left alone until then.
 $("#profiles").addEventListener("focusout", () => setTimeout(drawProfiles));
 
 function draw(s) {
   state = s;
-  const times = s.profiles.flatMap((p) => p.left?.gauges.map((g) => g.at) ?? []);
+  configs = s.profiles.flatMap((p) => p.configs).filter((c) => c.harness === "claude" || c.kind === "gateway");
+  const times = configs.flatMap((p) => p.left?.gauges.map((g) => g.at) ?? []);
   $("#last").textContent = times.length ? t("read_at", { when: new Intl.DateTimeFormat(i18n.lang, { hour: "2-digit", minute: "2-digit" }).format(Math.max(...times) * 1000) }) : "";
   // Readings arrive at any time: leave the controls alone unless something they show changed.
   drawProfiles();
-  const shown = JSON.stringify([i18n.lang, s.settings, s.autostart, s.profiles.map((p) => [p.id, p.name, p.usage])]);
+  const shown = JSON.stringify([i18n.lang, s.settings, s.autostart, configs.map((p) => [p.id, p.name, p.usage])]);
   if (shown === drawn) return;
   drawn = shown;
   drawNotifications();
@@ -128,7 +131,7 @@ function draw(s) {
   fill("#terminal", [["", t("system")], ...s.terminals.map((x) => [x, x])], s.settings.terminal ?? "");
   fill("#minutes", [1, 5, 15].map((n) => [String(n), t("minutes", { n })]), String(s.settings.usage_minutes));
   const { id, window } = s.settings.menubar ?? {};
-  const choices = s.profiles.filter((p) => p.usage).flatMap((p) => (p.kind === "gateway" ? ["month"] : ["5h", "7d"]).map((w) => [`${p.id} ${w}`, `${p.name}, ${t(`window_${w}`)}`]));
+  const choices = configs.filter((p) => p.usage).flatMap((p) => (p.kind === "gateway" ? ["month"] : ["5h", "7d"]).map((w) => [`${p.id} ${w}`, `${p.name}, ${t(`window_${w}`)}`]));
   fill("#menubar", [["", t("none")], ...choices], id ? `${id} ${window}` : "");
   document.querySelectorAll(".version").forEach((n) => (n.textContent = t("version", { version: i18n.version })));
 }

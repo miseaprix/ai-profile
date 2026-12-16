@@ -136,6 +136,11 @@ fn patch(paths: &Paths, s: &Store, profile: &str, settings: &mut Value) -> Optio
     Some(())
 }
 
+/// The profile's own Orca has been opened before.
+pub fn opened(paths: &Paths, profile: &str) -> bool {
+    database(paths, profile).exists()
+}
+
 /// Sets up the profile's Orca while it is closed. False: open, or its files do not look as
 /// expected; nothing is written then. Never the user's usual Orca.
 pub fn configure(paths: &Paths, profile: &str) -> Result<bool> {

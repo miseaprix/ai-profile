@@ -1,11 +1,11 @@
 //! `ai-profile list | add | app | cli | remove`
 use crate::error::{Error, Result};
 use crate::manage::{self, NewConfig, NewGateway, SecretChoice};
-use crate::profile::{Color, DEFAULT, Harness, Paths, Store};
+use crate::profile::{Color, Harness, Paths, Profile, Store};
 use crate::{envfile, gui, launch, orca, procs};
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The interface's translations, built in: the terminal has no access to the app's files.
 /// A new file in ui/i18n needs its line here too (checked by a test).
@@ -36,9 +36,24 @@ pub fn error_message(e: &Error) -> String {
 }
 
 #[derive(Debug, PartialEq)]
+pub struct Add {
+    id: String,
+    name: String,
+    /// None: a profile with the same id, created when there is none.
+    profile: Option<String>,
+    harness: Harness,
+    gateway: Option<PathBuf>,
+    model: Option<String>,
+    color: Color,
+    badge: Option<PathBuf>,
+    config: Option<String>,
+    copy_from: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
 pub enum Cmd {
     List,
-    Add { id: String, name: String, gateway: Option<PathBuf>, color: Color, badge: Option<PathBuf>, config: Option<String>, copy_from: Option<String> },
+    Add(Add),
     App(String),
     Orca(String),
     Cli(String, Vec<OsString>),
@@ -67,19 +82,44 @@ pub fn parse(args: &[OsString]) -> Option<std::result::Result<Cmd, ()>> {
 }
 
 fn parse_add(id: &str, options: &[&str]) -> Option<Cmd> {
-    let (mut name, mut gateway, mut color, mut badge, mut config, mut copy_from) = (id.to_string(), None, Color::Violet, None, None, None);
+    let mut a = Add { id: id.into(), name: id.into(), profile: None, harness: Harness::Claude, gateway: None, model: None, color: Color::Violet, badge: None, config: None, copy_from: None };
     for pair in options.chunks(2) {
+        let value = pair[1];
         match pair[0] {
-            "--name" => name = pair[1].into(),
-            "--gateway" => gateway = Some(pair[1].into()),
-            "--badge" => badge = Some(pair[1].into()),
-            "--config" => config = Some(pair[1].into()),
-            "--copy-from" => copy_from = Some(pair[1].into()),
-            "--color" => color = serde_json::from_value(pair[1].into()).ok()?,
+            "--name" => a.name = value.into(),
+            "--profile" => a.profile = Some(value.into()),
+            "--harness" => a.harness = serde_json::from_value(value.into()).ok()?,
+            "--gateway" => a.gateway = Some(value.into()),
+            "--model" => a.model = Some(value.into()),
+            "--badge" => a.badge = Some(value.into()),
+            "--config" => a.config = Some(value.into()),
+            "--copy-from" => a.copy_from = Some(value.into()),
+            "--color" => a.color = serde_json::from_value(value.into()).ok()?,
             _ => return None,
         }
     }
-    Some(Cmd::Add { id: id.into(), name, gateway, color, badge, config, copy_from })
+    Some(Cmd::Add(a))
+}
+
+fn add(paths: &Paths, a: Add, exe: &Path) -> Result<String> {
+    // The file is read once: the app keeps its own copy of the address and key.
+    let gateway = a.gateway.map(|f| -> Result<NewGateway> {
+        let env = envfile::read_gateway_env(&f)?;
+        Ok(NewGateway { base_url: env.base_url, secret: SecretChoice::New { name: a.name.clone(), key: env.token }, model: a.model.or(env.model), budget_usd: envfile::budget(&f) })
+    });
+    let gateway = gateway.transpose()?;
+    let badge = a.badge.map(std::fs::read).transpose()?;
+    let own = a.profile.is_none() && Store::load(paths)?.profile(&a.id).is_err();
+    if own {
+        Store::update(paths, |s| s.insert_profile(Profile { id: a.id.clone(), name: a.name.clone(), secrets: vec![], orca_hooks: false }))?;
+    }
+    let profile = a.profile.unwrap_or_else(|| a.id.clone());
+    let new = NewConfig { id: Some(a.id), profile: profile.clone(), harness: a.harness, name: a.name, gateway, color: a.color, badge, copy_from: a.copy_from, config_dir: a.config, isolate: false };
+    manage::create(paths, new, exe).inspect_err(|_| {
+        if own {
+            let _ = manage::remove_profile(paths, &profile, true, exe);
+        }
+    })
 }
 
 /// Runs a command and returns the exit code.
@@ -104,13 +144,14 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         Cmd::Help => println!("{}", t(s, "cli_usage")),
         Cmd::List => {
             let open = procs::list()?;
-            for p in Store::load(paths)?.configs {
-                let state = t(s, match (&p.desktop_dir, procs::running(&open, &p, paths)) {
+            let store = Store::load(paths)?;
+            for p in &store.configs {
+                let state = t(s, match (&p.desktop_dir, procs::running(&open, p, paths)) {
                     (None, _) => "cli_terminal_only",
                     (_, Some(_)) => "cli_open",
                     _ => "cli_stopped",
                 });
-                println!("{:<16} {:<24} {state}", p.id, p.name);
+                println!("{:<20} {:<16} {:<7} {:<24} {state}", p.id, store.profile(&p.profile)?.name, p.harness.name(), p.name);
             }
         }
         Cmd::App(id) => {
@@ -118,17 +159,7 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         }
         Cmd::Orca(id) => orca::open(paths, &id).map(drop)?,
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
-        Cmd::Add { id, name, gateway, color, badge, config, copy_from } => {
-            // The file is read once: the app keeps its own copy of the address and key.
-            let gateway = gateway.map(|f| -> Result<NewGateway> {
-                let env = envfile::read_gateway_env(&f)?;
-                Ok(NewGateway { base_url: env.base_url, secret: SecretChoice::New { name: id.clone(), key: env.token }, model: env.model, budget_usd: envfile::budget(&f) })
-            });
-            let gateway = gateway.transpose()?;
-            let badge = badge.map(std::fs::read).transpose()?;
-            let new = NewConfig { id: Some(id), profile: DEFAULT.into(), harness: Harness::Claude, name, gateway, color, badge, copy_from, config_dir: config, isolate: false };
-            println!("{}", manage::create(paths, new, &std::env::current_exe()?)?);
-        }
+        Cmd::Add(a) => println!("{}", add(paths, a, &std::env::current_exe()?)?),
         Cmd::Remove(id) => {
             let store = Store::load(paths)?;
             let keep_data = store.get(&id)?.imported;
@@ -175,14 +206,46 @@ mod tests {
         assert_eq!(p("app entreprise"), Some(Ok(Cmd::App("entreprise".into()))));
         assert_eq!(p("cli entreprise -- -p --model x"), Some(Ok(Cmd::Cli("entreprise".into(), ["-p", "--model", "x"].map(Into::into).to_vec()))));
         assert_eq!(p("cli entreprise"), Some(Ok(Cmd::Cli("entreprise".into(), vec![]))));
+        let base = |id: &str| Add { id: id.into(), name: id.into(), profile: None, harness: Harness::Claude, gateway: None, model: None, color: Color::Violet, badge: None, config: None, copy_from: None };
+        let add = |s: &str| match p(s) {
+            Some(Ok(Cmd::Add(a))) => a,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(add("add client"), base("client"));
         assert_eq!(
-            p("add client --name Client --gateway /a.env --color blue --badge /b.png"),
-            Some(Ok(Cmd::Add { id: "client".into(), name: "Client".into(), gateway: Some("/a.env".into()), color: Color::Blue, badge: Some("/b.png".into()), config: None, copy_from: None }))
+            add("add client --name Client --gateway /a.env --color blue --badge /b.png"),
+            Add { name: "Client".into(), gateway: Some("/a.env".into()), color: Color::Blue, badge: Some("/b.png".into()), ..base("client") }
         );
-        assert_eq!(p("add client"), Some(Ok(Cmd::Add { id: "client".into(), name: "client".into(), gateway: None, color: Color::Violet, badge: None, config: None, copy_from: None })));
-        assert_eq!(p("add max --config ~/.claude-compagnie"), Some(Ok(Cmd::Add { id: "max".into(), name: "max".into(), gateway: None, color: Color::Violet, badge: None, config: Some("~/.claude-compagnie".into()), copy_from: None })));
-        for bad in ["app", "cli", "remove", "app a b", "cli a -p", "add", "add a --color mauve", "add a --name", "add a --x y", "liste", "--oops"] {
+        assert_eq!(
+            add("add compagnie-codex --profile compagnie --harness codex --gateway f.env --model gpt-5.4"),
+            Add { profile: Some("compagnie".into()), harness: Harness::Codex, gateway: Some("f.env".into()), model: Some("gpt-5.4".into()), ..base("compagnie-codex") }
+        );
+        assert_eq!(add("add max --config ~/.claude-compagnie"), Add { config: Some("~/.claude-compagnie".into()), ..base("max") });
+        for bad in ["app", "cli", "remove", "app a b", "cli a -p", "add", "add a --color mauve", "add a --name", "add a --x y", "add a --harness grok", "liste", "--oops"] {
             assert_eq!(p(bad), Some(Err(())), "{bad}");
         }
+    }
+
+    #[test]
+    fn add_creates_the_profile_it_needs() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = crate::profile::testing::paths(d.path());
+        let env = d.path().join("f.env");
+        std::fs::write(&env, "ANTHROPIC_BASE_URL=https://gw.test\nANTHROPIC_AUTH_TOKEN=SECRET\nCLAUDE_MODEL=m1\n").unwrap();
+        let run = |s: &str| match p(&s.replace("ENV", &env.to_string_lossy())) {
+            Some(Ok(Cmd::Add(a))) => add(&paths, a, Path::new("/x/ai-profile")),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(run("add compagnie --gateway /nope").unwrap_err().code, "env_missing");
+        assert_eq!(run("add compagnie --name a/b").unwrap_err().code, "bad_name");
+        assert_eq!(Store::load(&paths).unwrap().profiles.len(), 1);
+        assert_eq!(run("add compagnie --gateway ENV").unwrap(), "compagnie");
+        assert_eq!(run("add compagnie-b --profile compagnie --gateway ENV --model m2").unwrap(), "compagnie-b");
+        assert_eq!(run("add x --profile nope").unwrap_err().code, "not_found");
+        let s = Store::load(&paths).unwrap();
+        // The same key is kept once.
+        assert_eq!((s.profiles.len(), s.profile("compagnie").unwrap().secrets.len()), (2, 1));
+        let b = s.get("compagnie-b").unwrap();
+        assert_eq!((b.profile.as_str(), b.model.as_deref(), &b.secret), ("compagnie", Some("m2"), &s.get("compagnie").unwrap().secret));
     }
 }
