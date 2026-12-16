@@ -287,7 +287,9 @@ function keyDialog(profile) {
 
 async function openOrca(profile) {
   if (!profile.orca_opened) return orcaDialog(profile);
-  if (!(await invoke("open_orca", { id: profile.id }))) orcaDialog(profile, true);
+  const codex = await invoke("open_orca", { id: profile.id });
+  if (codex === "todo") orcaDialog(profile, true);
+  if (codex === "missing") notice(t("orca_codex_missing"));
 }
 
 // What this profile's Orca runs. `manual`: the app could not set its Codex command.
@@ -306,7 +308,7 @@ function orcaDialog(profile, manual = false) {
   };
   $(".orca-hooks", dialog).hidden = profile.orca === "missing";
   const f = ask("#d-orca", async () => {
-    if (!(await invoke("open_orca", { id: profile.id }))) setTimeout(() => orcaDialog({ ...profile, orca_opened: true }, true));
+    if ((await invoke("open_orca", { id: profile.id })) === "todo") setTimeout(() => orcaDialog({ ...profile, orca_opened: true }, true));
   });
   f.hooks.checked = profile.orca_hooks;
   f.hooks.onchange = async () => {
@@ -326,6 +328,8 @@ function removeDialog(p, whole = false) {
   $("h2", dialog).textContent = t("remove_title", { name: p.name });
   const f = ask("#d-remove", (f) => invoke(whole ? "remove_profile" : "remove", { id: p.id, keepData: f.keep.checked }));
   f.keep.checked = whole ? p.configs.some((c) => c.imported) : p.imported;
+  // An imported configuration's folders are always kept.
+  f.keep.disabled = !whole && p.imported;
   const plan = async () => {
     $(".error", dialog).textContent = "";
     $("dl", dialog).replaceChildren();

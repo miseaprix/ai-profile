@@ -90,6 +90,7 @@ ai-profile add acme-codex --profile acme --harness codex --gateway acme.env --mo
 
 ## Limits
 
+- In an Orca terminal, `codex` typed by hand uses your `~/.codex`. Start Codex as an agent from Orca's menu, or type `~/.ai-profile/<profile>/orca/codex`.
 - An Orca that is already open keeps the address and key it had when it opened.
 - The `claude://` sign-in link reaches any running Claude: quit the others to sign in to a new account.
 - If an organization enforces a managed configuration, Claude ignores the profile's.

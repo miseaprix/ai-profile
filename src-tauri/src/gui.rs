@@ -167,10 +167,10 @@ fn open_desktop(app: AppHandle, paths: P, id: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn open_orca(app: AppHandle, paths: P, id: String) -> Result<bool> {
-    let ready = orca::open(&paths, &id)?;
+fn open_orca(app: AppHandle, paths: P, id: String) -> Result<CodexState> {
+    let state = orca::open(&paths, &id)?;
     changed(&app)?;
-    Ok(ready)
+    Ok(state)
 }
 
 #[tauri::command(async)]

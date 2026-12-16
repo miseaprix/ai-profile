@@ -90,6 +90,7 @@ ai-profile add compagnie-codex --profile compagnie --harness codex --gateway com
 
 ## Limites
 
+- Dans un terminal d'Orca, la commande `codex` tapée à la main utilise ton `~/.codex`. Ouvre Codex comme agent depuis le menu d'Orca, ou tape `~/.ai-profile/<profil>/orca/codex`.
 - Un Orca déjà ouvert garde l'adresse et la clé qu'il avait en s'ouvrant.
 - Le lien de connexion `claude://` arrive dans n'importe quel Claude ouvert : quitte les autres pour connecter un nouveau compte.
 - Si une organisation impose une configuration gérée, Claude ignore celle du profil.

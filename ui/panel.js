@@ -1,4 +1,4 @@
-import { $, actionsOf, el, gaugesOf, iconOf, invoke, orcaButton, start, stateOf } from "./app.js";
+import { $, actionsOf, el, gaugesOf, iconOf, invoke, notice, orcaButton, start, stateOf, t } from "./app.js";
 
 const launch = async (p) => {
   // A first sign-in needs the guide, which lives in the window.
@@ -10,7 +10,9 @@ const launch = async (p) => {
 // What Orca changes, or what is left to set, is explained in the window.
 const openOrca = async (profile) => {
   if (!profile.orca_opened) return invoke("show_window");
-  await invoke((await invoke("open_orca", { id: profile.id })) ? "close_panel" : "show_window");
+  const codex = await invoke("open_orca", { id: profile.id });
+  if (codex === "missing") return notice(t("orca_codex_missing"));
+  await invoke(codex === "ready" ? "close_panel" : "show_window");
 };
 
 $("#open").onclick = () => invoke("show_window");

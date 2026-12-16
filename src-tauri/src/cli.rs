@@ -1,8 +1,9 @@
 //! `ai-profile list | add | app | cli | remove`
 use crate::error::{Error, Result};
 use crate::manage::{self, NewConfig, NewGateway, SecretChoice};
+use crate::orca::{self, CodexState};
 use crate::profile::{Color, Harness, Paths, Profile, Store};
-use crate::{envfile, gui, launch, orca, procs};
+use crate::{envfile, gui, launch, procs};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -157,7 +158,11 @@ fn execute(paths: &Paths, s: &Strings, cmd: Cmd) -> Result<()> {
         Cmd::App(id) => {
             launch::desktop(paths, &id)?;
         }
-        Cmd::Orca(id) => orca::open(paths, &id).map(drop)?,
+        Cmd::Orca(id) => match orca::open(paths, &id)? {
+            CodexState::Ready => {}
+            CodexState::Missing => println!("{}", t(s, "orca_codex_missing")),
+            CodexState::Todo => println!("{}\n{}\n  {}", t(s, "orca_codex_manual"), t(s, "orca_manual"), orca::wrapper(paths, &id).display()),
+        },
         Cmd::Cli(id, args) => return Err(launch::cli(paths, &id, &args)),
         Cmd::Add(a) => println!("{}", add(paths, a, &std::env::current_exe()?)?),
         Cmd::Remove(id) => {

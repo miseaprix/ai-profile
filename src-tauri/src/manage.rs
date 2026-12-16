@@ -102,7 +102,8 @@ fn free(base: String, taken: impl Fn(&str) -> bool) -> String {
 
 /// `compagnie` for a profile's first Claude, `compagnie-codex` for its first Codex, then `compagnie-<name>`.
 fn free_id(paths: &Paths, store: &Store, n: &NewConfig) -> String {
-    let taken = |id: &str| store.get(id).is_ok() || paths.desktop_dir(id).exists() || paths.config_dir(&n.profile, n.harness, id).exists();
+    let folder_taken = |dir: PathBuf| dir.exists() || store.configs.iter().any(|c| c.config_dir == dir);
+    let taken = |id: &str| store.get(id).is_ok() || paths.desktop_dir(id).exists() || folder_taken(paths.config_dir(&n.profile, n.harness, id));
     let base = match (store.configs.iter().any(|c| c.profile == n.profile && c.harness == n.harness), n.harness) {
         (false, Harness::Claude) => n.profile.clone(),
         (false, Harness::Codex) => format!("{}-codex", n.profile),
@@ -225,6 +226,10 @@ pub fn create(paths: &Paths, mut n: NewConfig, exe: &Path) -> Result<String> {
         store.clone().insert(c.clone())?;
         if let Some(dir) = [&desktop, &config].into_iter().find(|d| d.exists() && !(shared && *d == &config)) {
             return err("dir_exists", dir.display());
+        }
+        // Not created yet, but another configuration's all the same.
+        if chosen.is_none() && store.configs.iter().any(|x| x.config_dir == config) {
+            return err("dir_exists", config.display());
         }
         let mut new_key = None;
         if let Some(g) = n.gateway {
@@ -452,22 +457,28 @@ pub fn plan_removal(paths: &Paths, store: &Store, id: &str, keep_data: bool) -> 
     if p.is_default() {
         return err("default_protected", "");
     }
-    plan(paths, store, &[p], data_dirs(p), keep_data)
+    plan(paths, store, &[p], data_dirs(p), keep_data || p.imported)
 }
 
-/// The profile with its configurations, its keys and its Orca. A folder the app did not
-/// create is kept in any case.
+/// The profile with its configurations, its keys and its Orca. The folders of an imported
+/// configuration are kept in any case: claude-profile can still use them.
 pub fn plan_profile_removal(paths: &Paths, store: &Store, id: &str, keep_data: bool) -> Result<Removal> {
     store.profile(id)?;
     if id == DEFAULT {
         return err("default_protected", "");
     }
     let going: Vec<&Config> = store.configs.iter().filter(|c| c.profile == id).collect();
-    let foreign: Vec<&PathBuf> = going.iter().filter(|c| c.imported).map(|c| &c.config_dir).collect();
-    let mut data: Vec<PathBuf> = going.iter().flat_map(|c| data_dirs(c)).filter(|d| !foreign.contains(&d)).collect();
-    data.extend([paths.orca_dir(id), paths.tools(id)]);
+    let mut foreign: Vec<PathBuf> = going.iter().filter(|c| c.imported).flat_map(|c| data_dirs(c)).collect();
+    let mut data: Vec<PathBuf> = going.iter().flat_map(|c| data_dirs(c)).filter(|d| !foreign.contains(d)).collect();
+    data.push(paths.tools(id));
+    // claude-profile names Orca's data after its own profile, whose id an import keeps.
+    let shared = going.iter().any(|c| c.imported && c.id == id);
+    if shared { &mut foreign } else { &mut data }.push(paths.orca_dir(id));
     let mut removal = plan(paths, store, &going, data, keep_data)?;
-    removal.keep.extend(foreign.into_iter().filter(|d| d.exists()).cloned());
+    foreign.retain(|d| d.exists());
+    foreign.sort();
+    foreign.dedup();
+    removal.keep.extend(foreign);
     removal.delete.extend(Some(paths.root().join("secrets").join(id)).filter(|d| d.exists()));
     Ok(removal)
 }
@@ -979,5 +990,39 @@ mod tests {
         assert!(script().contains(" cli compagnie-codex "));
         remove(&p, "compagnie-codex", true, Path::new(EXE)).unwrap();
         assert_eq!(script(), "");
+    }
+
+    #[test]
+    fn folders_of_an_imported_configuration_are_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        create_profile(&p, "Compagnie").unwrap();
+        let mine = p.home.join(".claude-compagnie");
+        fs::create_dir_all(&mine).unwrap();
+        create(&p, NewConfig { config_dir: Some("~/.claude-compagnie".into()), ..of("compagnie", Harness::Claude, "A") }, Path::new(EXE)).unwrap();
+        let (desktop, orca) = (p.desktop_dir("compagnie"), p.orca_dir("compagnie"));
+        for x in [&desktop, &orca] {
+            fs::create_dir_all(x).unwrap();
+        }
+        let s = Store::load(&p).unwrap();
+        let r = plan_removal(&p, &s, "compagnie", false).unwrap();
+        assert!(r.trash.is_empty() && [&mine, &desktop].iter().all(|x| r.keep.contains(x)), "{r:?}");
+        // claude-profile may use the same Orca data.
+        let r = plan_profile_removal(&p, &s, "compagnie", false).unwrap();
+        assert!(r.trash.is_empty() && [&mine, &desktop, &orca].iter().all(|x| r.keep.contains(x)), "{r:?}");
+    }
+
+    #[test]
+    fn two_configurations_never_get_the_same_new_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(d.path());
+        create_profile(&p, "Compagnie").unwrap();
+        create(&p, of("compagnie", Harness::Claude, "A"), Path::new(EXE)).unwrap();
+        assert!(!p.home.join(".ai-profile/compagnie/claude").exists());
+        let id = create(&p, of("compagnie", Harness::Claude, "Claude!"), Path::new(EXE)).unwrap();
+        let s = Store::load(&p).unwrap();
+        assert_ne!(s.get(&id).unwrap().config_dir, s.get("compagnie").unwrap().config_dir);
+        let n = NewConfig { id: Some("claude".into()), ..of("compagnie", Harness::Claude, "B") };
+        assert_eq!(create(&p, n, Path::new(EXE)).unwrap_err().code, "dir_exists");
     }
 }

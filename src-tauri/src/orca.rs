@@ -57,8 +57,8 @@ fn claude_dir(paths: &Paths, s: &Store, profile: &str) -> PathBuf {
     s.main(profile, Harness::Claude).map_or_else(|| paths.tools(profile).join("claude"), |c| c.config_dir.clone())
 }
 
-/// Opens the profile's Orca. False: its Codex command has to be set by hand.
-pub fn open(paths: &Paths, profile: &str) -> Result<bool> {
+/// Opens the profile's Orca, and says what Codex does in it. `Todo`: its command has to be set by hand.
+pub fn open(paths: &Paths, profile: &str) -> Result<CodexState> {
     if !paths.orca_app.exists() {
         return err("orca_missing", paths.orca_app.display());
     }
@@ -66,10 +66,15 @@ pub fn open(paths: &Paths, profile: &str) -> Result<bool> {
     let hooks = s.profile(profile)?.orca_hooks;
     let mut c = command(paths, &s, profile)?;
     if profile == DEFAULT {
-        return run_open(c).map(|_| true);
+        return run_open(c).map(|_| CodexState::Ready);
     }
     create_private_dir(&claude_dir(paths, &s, profile))?;
-    let configured = configure(paths, profile)? || codex_state(paths, &s, profile) != CodexState::Todo;
+    let configured = configure(paths, profile)?;
+    let state = match codex_state(paths, &s, profile) {
+        // Orca has not read what was just written for its first launch.
+        CodexState::Todo if configured => CodexState::Ready,
+        state => state,
+    };
     if hooks {
         // Orca may have changed them since. Without them, only its status display is missing.
         let _ = copy_hooks(paths, &s, profile);
@@ -78,7 +83,7 @@ pub fn open(paths: &Paths, profile: &str) -> Result<bool> {
     // Its own process group: Orca outlives this app and ignores its Ctrl+C.
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     c.spawn().or_else(|e| err("open_failed", e))?;
-    Ok(configured)
+    Ok(state)
 }
 
 /// The profile's own Orca is open. Always false for the default profile, whose Orca is the user's.
