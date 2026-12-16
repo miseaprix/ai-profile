@@ -1,104 +1,111 @@
-# claude-profile
+# AI Profile
 
 [Français](README.fr.md)
 
-Run several Claudes side by side on the same computer: personal account, API gateway, clients. Each profile has its own icon, conversations and Claude Code history.
+One profile per context (a client, yourself, a trial), with its own Claude, Codex and Orca. The keys, sign-ins, plugins, skills and instructions of one profile never reach another.
 
-Personal project, not affiliated with Anthropic. Requires macOS 14 or later, or Windows 11 with Claude Desktop from the Microsoft Store or claude.ai. Linux is planned.
+Personal project, not affiliated with Anthropic, OpenAI or Orca. macOS 14 or later.
 
-![claude-profile on macOS: your usual Claude with its 5-hour and 7-day limits, a gateway profile with its monthly budget](docs/images/macos-profiles.png)
+## Concepts
 
-![claude-profile on Windows: your usual Claude, a gateway profile with its monthly budget, a stopped test profile](docs/images/windows-profiles.png)
+- **Profile**: an identity, such as "Acme" or "Personal". It holds API keys and configurations.
+- **Configuration**: a harness (Claude or Codex), a folder of its own, and a way to sign in:
+  - **subscription**: you sign in from Claude or Codex;
+  - **gateway or API key**: an address, a key of the profile and, optionally, a model.
+- A profile can have several configurations of the same harness: one to work with, one to try a plugin.
+- A key is stored once in the profile and serves all its configurations, Claude and Codex alike.
 
-## Install
-
-Download the file for your system from the [Releases](https://github.com/miseaprix/claude-profile/releases/latest) page. No build tools are needed. Claude Desktop must already be installed.
-
-**Windows**: `claude-profile_<version>_x64-setup.exe`. It installs for you only, without admin rights. The installer is not signed: SmartScreen shows "Windows protected your PC", click "More info" then "Run anyway". Run it from File Explorer, not from Claude Desktop's terminal.
-
-**macOS**: `claude-profile_<version>_aarch64.dmg`. Open it and drag `claude-profile` into `Applications`.
-
-The app is not signed by Apple: the first time, macOS refuses to open it.
-
-1. Open claude-profile. macOS shows "“claude-profile” Not Opened": click **Done**, not "Move to Trash".
-2. Open System Settings → Privacy & Security and scroll to the **Security** section at the bottom. Under "Allow applications from", a line says claude-profile was blocked: click **Open Anyway**. If the line is missing, quit and reopen System Settings.
-3. Confirm with Touch ID or your password, then click **Open**.
-
-The button stays available for about an hour after the refusal. After that, open claude-profile again to bring it back. From then on, the app opens normally.
-
-On first launch, macOS also asks whether claude-profile may send notifications: allow it to be told about a new version or a Claude reopened on the wrong profile. Settings → General shows the current state and helps you change your mind.
-
-**Update**: quit claude-profile (menu bar icon → Quit claude-profile), replace the app with the new one, then open it again. Your profiles, settings and open Claudes stay as they are. If the app moves to another folder (for example from `~/Applications` to `Applications`), turn "Open claude-profile at login" off and on again in Settings → General: otherwise it still starts from the old location. Profile shortcuts update themselves.
-
-To build it yourself, see [Develop](#develop).
+The default profile uses your usual folders, `~/.claude` and `~/.codex`, and writes nothing there.
 
 ## Use
 
-The icon in the menu bar (macOS) or near the clock (Windows) lists your profiles. Each profile is also in Spotlight or in the Start menu, as "Claude <Name>".
+1. **New profile**, then a name.
+2. Choose Claude or Codex, and how to sign in. For a gateway, the list of models is read with the address and key.
+3. On the card: **Launch** opens Claude Desktop, **Terminal** opens Claude Code or Codex on the configuration's folder.
+4. **Add a configuration** for another harness, or the same one with other settings.
 
-A profile opens its own Claude, next to your usual one, with its own icon in the Dock or the taskbar.
+The menu bar icon gives the same buttons. Each Claude is also in Spotlight, as "Claude <Name>".
 
-For an API gateway, "New profile" → "API gateway" asks for the gateway address, the key and, optionally, the monthly budget. To change the address or key later: the card's "…" menu → "Change address or key", with the profile stopped.
+Harnesses missing from your Mac are listed at the bottom of the window, with their installation page.
 
-![A gateway profile in Claude Desktop on Windows](docs/images/windows-gateway.png)
+**Coming from claude-profile?** The "Import" button takes its profiles over. They keep their folders, and claude-profile keeps working.
 
-If [Orca](https://orca.dev) is installed (macOS) and starts Claude by default, the "Orca" button opens a separate Orca for the profile, on its Claude Code configuration folder and, for a gateway, on its address and key. On first launch, Orca adds its hooks to the profile's `settings.json`, after saving it to `settings.json.bak`. They do nothing outside Orca.
+## Orca
 
-From the command line, with `/Applications/claude-profile.app/Contents/MacOS/claude-profile` (macOS) or `%LOCALAPPDATA%\claude-profile\claude-profile.exe` (Windows):
+When [Orca](https://orca.dev) is installed, each profile has its own, with its own data. It gets the profile's **main** Claude and Codex configurations: the first one created, or the one chosen with "Use in the profile's Orca".
+
+- **Claude**: Orca adds its hooks to the configuration's `settings.json`, after saving it to `settings.json.bak`. They do nothing outside Orca.
+- **Codex**: Orca always starts Codex on a folder of its own. So AI Profile sets the profile's Orca to start `~/.ai-profile/<profile>/orca/codex`, a script that opens the right configuration. This is written while Orca is closed: open a profile's Orca from AI Profile. If a version of Orca stores its settings another way, AI Profile leaves them alone and shows the command to paste.
+- **Codex status**: the "Show Codex's status in Orca" option copies Orca's hooks to the profile's Codex configuration. Codex asks you once to accept them.
+- Without a Codex configuration in the profile, Codex opened in this Orca uses your `~/.codex`.
+
+Your usual Orca is never changed.
+
+## Codex on a gateway
+
+Codex only speaks the Responses API (`/v1/responses`): AI Profile checks that the gateway offers it before creating the configuration. The address and model are written to the configuration's `config.toml`, and the rest of the file is kept. The key is not in it: Codex gets it at launch.
+
+## Folders
 
 ```text
-claude-profile list
-claude-profile add <id> [--name <name>] [--gateway <file.env>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]
-claude-profile app <id>
-claude-profile orca <id>
-claude-profile cli <id> [-- claude arguments]
-claude-profile remove <id>
+~/.ai-profile/
+  acme/
+    claude/          first Claude configuration
+    claude-trial/    another one, named "Trial"
+    codex/           first Codex configuration
+    orca/            Codex script for the profile's Orca
 ```
 
-On the command line, `--gateway` reads a `.env` file once: it contains `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and, optionally, `CLAUDE_MODEL` and `<SOMETHING>_BUDGET`. It is read, never executed, and the app then keeps its own copy.
+- The data of Claude Desktop and Orca is in `~/Library/Application Support/` (`Claude-Profile-…` and `Orca-Profile-…`).
+- Keys are in `~/Library/Application Support/ai-profile/secrets/`, one file per key, readable by you only. **They are not encrypted.** Claude Desktop also needs a copy of the key in its own settings. A key never appears in a command line.
+- Removing a profile moves its folders to the trash and deletes its keys. You can keep the data. A folder you chose yourself is never removed with the profile.
 
 ## Usage
 
-Cards, the menu bar panel and, if you choose, the menu bar itself show what is left:
-
-![The menu bar panel on macOS](docs/images/macos-panel.png)
-
-- **claude.ai accounts**: the 5-hour and 7-day limits, asked from Claude Code (`get_usage`). No tokens are used and no session is created. Claude Code must be signed in once per profile: the card offers it.
-- **Gateways**: this month's spending, for gateways that answer `/user/daily/activity` (LiteLLM). The budget is entered when the profile is created, or in the settings.
+- **Claude subscriptions**: the 5-hour and 7-day limits, asked from Claude Code. No token spent.
+- **Gateways**: the month's spending, if the gateway answers `/user/daily/activity` (LiteLLM).
+- **Codex subscriptions**: not shown yet.
 
 The app only contacts your gateways and, once a day, GitHub to look for a new version. Both can be turned off in the settings.
 
-## How it works
+## Command line
 
-- Each profile has a clone of `Claude.app` (APFS, almost no disk space), opened with its own `--user-data-dir` and its own `CLAUDE_CONFIG_DIR`. `Claude.app` itself is never modified.
-- The icon is a Finder icon, outside Anthropic's signature.
-- After an update, a copy may reopen without its options, and so on the default profile. If `claude-profile` is running, it closes the copy and reopens it correctly.
-- Data lives in `~/Library/Application Support/claude-profile/`. A gateway's address and key are in `gateways/<profile>.env`, readable only by you, and copied into that profile's Claude Desktop configuration. The key never appears on a command line.
+```text
+ai-profile list
+ai-profile add <id> [--profile <profile>] [--harness claude|codex] [--name <name>] [--gateway <file.env>] [--model <model>] [--color <color>] [--badge <image>] [--config <folder>] [--copy-from <id>]
+ai-profile app <id>
+ai-profile cli <id> [-- <harness arguments>]
+ai-profile orca <profile>
+ai-profile remove <id>
+```
 
-## Limitations
+The program is inside the app: `ai-profile.app/Contents/MacOS/ai-profile`. `<id>` is a configuration. Without `--profile`, `add` uses the profile of the same name and creates it if needed.
 
-- The `claude://` sign-in link goes to any open Claude: quit the others before signing in to a new account.
-- If an organization enforces a managed configuration, Claude ignores the profile's own.
-- To add a language, copy `ui/i18n/en.json` and translate it.
+`--gateway` reads once a `.env` file that holds `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and, optionally, `CLAUDE_MODEL`. It is read, never run.
+
+```bash
+ai-profile add acme --gateway acme.env
+ai-profile add acme-codex --profile acme --harness codex --gateway acme.env --model gpt-5.4
+```
+
+## Limits
+
+- An Orca that is already open keeps the address and key it had when it opened.
+- The `claude://` sign-in link reaches any running Claude: quit the others to sign in to a new account.
+- If an organization enforces a managed configuration, Claude ignores the profile's.
 
 ## Develop
 
-You need Rust ≥ 1.94, Node and pnpm, plus the Visual Studio Build Tools on Windows.
+Requirements: Rust ≥ 1.94, Node and pnpm.
 
 ```bash
 pnpm install
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri dev
+pnpm tauri build --bundles dmg   # src-tauri/target/release/bundle/dmg/
 ```
 
-Build the installer:
-
-```bash
-pnpm tauri build --bundles dmg   # macOS: src-tauri/target/release/bundle/dmg/
-pnpm tauri build                 # Windows: src-tauri/target/release/bundle/nsis/
-```
-
-The design documents in `docs/` are in French.
+To add a language: copy `ui/i18n/en.json`, translate it, and add it to `LANGUAGES` in `src-tauri/src/cli.rs`.
 
 ## License
 
