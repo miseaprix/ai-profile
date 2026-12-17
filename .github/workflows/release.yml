@@ -1,4 +1,4 @@
-# Started by hand. Publishes the version of tauri.conf.json if it is newer than the last
+# Started by hand, from the Actions tab or with `gh workflow run release.yml`. Publishes the version of tauri.conf.json if it is newer than the last
 # tag, otherwise the last tag plus one patch.
 name: Release
 
