@@ -1,4 +1,5 @@
 //! One Orca per profile, with the profile's main Claude and Codex configurations.
+use crate::codex::KEY_VAR;
 use crate::error::{Error, Result, err};
 use crate::launch::{clean_env, create_private_dir, gateway_env, run_open};
 use crate::{icon, mac};
@@ -29,12 +30,12 @@ pub fn command(paths: &Paths, s: &Store, profile: &str) -> Result<Command> {
     // Started directly rather than through `open`, so the gateway key stays out of arguments.
     let mut c = Command::new(if usual { "/usr/bin/open".into() } else { program(paths) });
     clean_env(&mut c);
-    // Started from an Orca terminal, its own variables would tie the new Orca to that one.
-    for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("ORCA_")) {
+    for (k, _) in std::env::vars_os().filter(|(k, _)| inherited(&k.to_string_lossy(), usual)) {
         c.env_remove(k);
     }
     if usual {
-        c.arg(&paths.orca_app);
+        // -n: every profile runs the same app, so a plain `open` could show another one's Orca instead.
+        c.arg("-n").arg(&paths.orca_app);
         return Ok(c);
     }
     c.arg(format!("--user-data-dir={}", paths.orca_dir(profile).display()));
@@ -46,6 +47,12 @@ pub fn command(paths: &Paths, s: &Store, profile: &str) -> Result<Command> {
         }
     }
     Ok(c)
+}
+
+/// Started from an Orca terminal, its own variables would tie the new Orca to that one.
+/// The usual Orca does not get the gateway key of a profile's Codex either.
+fn inherited(key: &str, usual: bool) -> bool {
+    key.starts_with("ORCA_") || (usual && key == KEY_VAR)
 }
 
 fn program(paths: &Paths) -> PathBuf {
@@ -451,7 +458,7 @@ mod tests {
         let p = paths(d.path());
         let mut s = store(&p);
         let (orca, data) = (format!("{}{LAUNCHED}", p.orca_app.display()), format!("--user-data-dir={}", p.orca_dir("compagnie").display()));
-        assert_eq!(args(&command(&p, &s, DEFAULT).unwrap()), ["/usr/bin/open", p.orca_app.to_str().unwrap()]);
+        assert_eq!(args(&command(&p, &s, DEFAULT).unwrap()), ["/usr/bin/open", "-n", p.orca_app.to_str().unwrap()]);
         assert_eq!(set(&command(&p, &s, DEFAULT).unwrap()), []);
 
         // Without a Claude configuration: an empty folder, never ~/.claude.
@@ -472,6 +479,13 @@ mod tests {
         let dir = p.home.join(".ai-profile/compagnie/claude-b");
         let want = [("ANTHROPIC_AUTH_TOKEN", "SECRET"), ("ANTHROPIC_BASE_URL", "https://gw"), ("ANTHROPIC_MODEL", "m1"), ("CLAUDE_CONFIG_DIR", dir.to_str().unwrap())];
         assert_eq!(set(&c), want.map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+
+    #[test]
+    fn another_profile_s_variables_stay_out() {
+        for (key, usual, other) in [("ORCA_USER_DATA_PATH", true, true), (KEY_VAR, true, false), ("PATH", false, false)] {
+            assert_eq!((inherited(key, true), inherited(key, false)), (usual, other), "{key}");
+        }
     }
 
     #[test]
