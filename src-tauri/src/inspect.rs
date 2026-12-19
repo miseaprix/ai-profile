@@ -366,6 +366,7 @@ mod tests {
         let all = view(&p, DEFAULT).unwrap();
         let [c, o] = ["claude", "orca"].map(|k| section(&all, k));
         assert_eq!(c.launches[0].command, ["/usr/bin/open".into(), "-n".into(), p.claude_app.display().to_string()]);
+        assert_eq!(o.launches[0].command, ["/usr/bin/open".into(), "-n".into(), p.orca_app.display().to_string()]);
         assert!(all.iter().all(|s| s.usual) && c.launches[0].env.is_empty() && c.files.iter().any(|f| f.path == p.home.join(".claude.json")));
         assert_eq!((o.files[0].state, o.places[1].path.clone()), (State::Missing, p.app_support.join("orca")));
         assert!(!p.root().exists());
