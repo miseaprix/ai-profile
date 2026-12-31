@@ -7,9 +7,11 @@ One profile per context (a client, yourself, a trial), with its own Claude, Code
 Personal project, not affiliated with Anthropic, OpenAI or Orca. macOS 14 or later.
 
 <p>
-  <a href="docs/images/profiles-en.png"><img src="docs/images/profiles-en.png" width="49%" align="top" alt="Main window: three demo profiles, each with its Claude and Orca buttons and its own icon colour"></a>
-  <a href="docs/images/configuration-en.png"><img src="docs/images/configuration-en.png" width="49%" align="top" alt="Configuration view of the “Work” profile: command, variables with the key hidden, folders and settings files of its Orca"></a>
+  <a href="docs/images/fenetre-profils.png"><img src="docs/images/fenetre-profils.png" width="61%" align="top" alt="Main window: the Default and A profiles, with their Claude and Orca buttons and icon colours"></a>
+  <a href="docs/images/menu.png"><img src="docs/images/menu.png" width="37%" align="top" alt="Menu bar panel, with the same buttons and what is left to use"></a>
 </p>
+
+The app is in English or French, following your Mac. Most screenshots here show it in French.
 
 ## Concepts
 
@@ -46,6 +48,8 @@ On first launch, macOS also asks whether ai-profile may send notifications: allo
 4. **+** adds a configuration: another harness, or the same one with other settings.
 
 **⋯ › View configuration** shows what each launch of the profile uses, for Claude, Orca and Codex: command, folders, variables and settings files. Keys are hidden, and nothing is started or changed.
+
+<a href="docs/images/configuration-en.png"><img src="docs/images/configuration-en.png" width="480" align="top" alt="Configuration view of the “Work” profile: command, variables with the key hidden, folders and settings files of its Orca"></a>
 
 The menu bar icon gives the same buttons. Each Claude is also in Spotlight, as "Claude <Name>".
 
@@ -89,6 +93,14 @@ Codex only speaks the Responses API (`/v1/responses`): AI Profile asks the gatew
 - **Codex subscriptions**: not shown yet.
 
 The app only contacts your gateways and, once a day, GitHub to look for a new version. Both can be turned off in the settings.
+
+## Settings
+
+| General | Usage |
+| --- | --- |
+| <a href="docs/images/reglages-general.png"><img src="docs/images/reglages-general.png" width="400" align="top" alt="Settings, General tab: open at login, notifications, language, terminal, percentage in the menu bar"></a> | <a href="docs/images/reglages-consommation.png"><img src="docs/images/reglages-consommation.png" width="400" align="top" alt="Settings, Usage tab: reading frequency, on or off per configuration, monthly budget"></a> |
+| **Updates** | **About** |
+| <a href="docs/images/reglages-mises-a-jour.png"><img src="docs/images/reglages-mises-a-jour.png" width="400" align="top" alt="Settings, Updates tab: automatic check and installed version"></a> | <a href="docs/images/reglages-a-propos.png"><img src="docs/images/reglages-a-propos.png" width="400" align="top" alt="Settings, About tab: version, source code, documentation, license"></a> |
 
 ## Command line
 
