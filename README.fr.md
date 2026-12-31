@@ -6,6 +6,11 @@ Un profil par contexte (un client, toi, un essai), avec ses propres Claude, Code
 
 Projet personnel, non affilié à Anthropic, OpenAI ni Orca. macOS 14 ou plus.
 
+<p>
+  <a href="docs/images/fenetre-profils.png"><img src="docs/images/fenetre-profils.png" width="61%" align="top" alt="Fenêtre principale : les profils Default et A, avec leurs boutons Claude et Orca et leur couleur d’icône"></a>
+  <a href="docs/images/menu.png"><img src="docs/images/menu.png" width="37%" align="top" alt="Menu de la barre des menus, avec les mêmes boutons et ce qu’il reste à consommer"></a>
+</p>
+
 ## Notions
 
 - **Profil** : une identité, par exemple « Compagnie » ou « Perso ». Il regroupe des clés d'API et des configurations.
@@ -41,6 +46,8 @@ Au premier lancement, macOS demande aussi si ai-profile peut envoyer des notific
 4. **+** ajoute une configuration : un autre harnais, ou le même avec d'autres réglages.
 
 **⋯ › Voir la configuration** montre ce que chaque ouverture du profil utilise, pour Claude, Orca et Codex : commande, dossiers, variables et fichiers de réglages. Les clés sont cachées, et rien n'est lancé ni modifié.
+
+<a href="docs/images/configuration-fr.png"><img src="docs/images/configuration-fr.png" width="480" align="top" alt="Vue « Voir la configuration » du profil « Travail » : commande, variables avec la clé cachée, dossiers et fichiers de réglages de son Orca"></a>
 
 L'icône de la barre des menus donne les mêmes boutons. Chaque Claude est aussi dans Spotlight, sous « Claude <Nom> ».
 
@@ -84,6 +91,14 @@ Codex n'accepte que l'API Responses (`/v1/responses`) : AI Profile interroge la 
 - **Abonnements Codex** : pas encore affichés.
 
 L'app contacte seulement tes passerelles et, une fois par jour, GitHub pour chercher une nouvelle version. Les deux se désactivent dans les réglages.
+
+## Réglages
+
+| Général | Consommation |
+| --- | --- |
+| <a href="docs/images/reglages-general.png"><img src="docs/images/reglages-general.png" width="400" align="top" alt="Réglages, onglet Général : ouverture au démarrage, notifications, langue, terminal, pourcentage dans la barre des menus"></a> | <a href="docs/images/reglages-consommation.png"><img src="docs/images/reglages-consommation.png" width="400" align="top" alt="Réglages, onglet Consommation : fréquence des relevés, activation par configuration, budget du mois"></a> |
+| **Mises à jour** | **À propos** |
+| <a href="docs/images/reglages-mises-a-jour.png"><img src="docs/images/reglages-mises-a-jour.png" width="400" align="top" alt="Réglages, onglet Mises à jour : vérification automatique et version installée"></a> | <a href="docs/images/reglages-a-propos.png"><img src="docs/images/reglages-a-propos.png" width="400" align="top" alt="Réglages, onglet À propos : version, code source, documentation, licence"></a> |
 
 ## Ligne de commande
 
