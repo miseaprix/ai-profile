@@ -6,6 +6,11 @@ Un profil par contexte (un client, toi, un essai), avec ses propres Claude, Code
 
 Projet personnel, non affilié à Anthropic, OpenAI ni Orca. macOS 14 ou plus.
 
+<p>
+  <a href="docs/images/profiles-fr.png"><img src="docs/images/profiles-fr.png" width="49%" align="top" alt="Fenêtre principale : trois profils de démonstration, chacun avec ses boutons Claude et Orca et sa couleur d’icône"></a>
+  <a href="docs/images/configuration-fr.png"><img src="docs/images/configuration-fr.png" width="49%" align="top" alt="Vue « Voir la configuration » du profil « Travail » : commande, variables avec la clé cachée, dossiers et fichiers de réglages de son Orca"></a>
+</p>
+
 ## Notions
 
 - **Profil** : une identité, par exemple « Compagnie » ou « Perso ». Il regroupe des clés d'API et des configurations.

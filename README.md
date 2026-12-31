@@ -6,6 +6,11 @@ One profile per context (a client, yourself, a trial), with its own Claude, Code
 
 Personal project, not affiliated with Anthropic, OpenAI or Orca. macOS 14 or later.
 
+<p>
+  <a href="docs/images/profiles-en.png"><img src="docs/images/profiles-en.png" width="49%" align="top" alt="Main window: three demo profiles, each with its Claude and Orca buttons and its own icon colour"></a>
+  <a href="docs/images/configuration-en.png"><img src="docs/images/configuration-en.png" width="49%" align="top" alt="Configuration view of the “Work” profile: command, variables with the key hidden, folders and settings files of its Orca"></a>
+</p>
+
 ## Concepts
 
 - **Profile**: an identity, such as "Acme" or "Personal". It holds API keys and configurations.
